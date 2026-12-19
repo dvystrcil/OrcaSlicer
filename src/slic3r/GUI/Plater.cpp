@@ -10297,11 +10297,19 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
     if (tolal_model_count <= 0 && !q->m_exported_file && (!loaded_cad_recipe || !cad_can_show)) {
         dlg.Hide();
         if (!is_user_cancel) {
-            const wxString text = loaded_cad_recipe
-                ? _L("This project contains a model made in the Design tab and no other geometry. "
-                     "Enable \"CAD feature (experimental)\" in Preferences and restart to see and edit it; "
-                     "it is kept when the project is saved.")
-                : _L("The file does not contain any geometry data.");
+#ifdef SLIC3R_CAD
+            const wxString cad_only_text =
+                _L("This project contains a model made in the Design tab and no other geometry. "
+                   "Enable \"CAD feature (experimental)\" in Preferences and restart to see and edit it; "
+                   "it is kept when the project is saved.");
+#else
+            // A build without the Design tab has no preference to point at.
+            const wxString cad_only_text =
+                _L("This project contains only a model made in a Design tab, which this build does not include. "
+                   "Open it in an OrcaSlicer build with the Design tab to edit it; "
+                   "it is kept when the project is saved.");
+#endif
+            const wxString text = loaded_cad_recipe ? cad_only_text : _L("The file does not contain any geometry data.");
             MessageDialog msg(wxGetApp().mainframe, text, _L("Warning"), wxOK | wxICON_WARNING);
             msg.ShowModal();
         }
