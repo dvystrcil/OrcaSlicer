@@ -691,8 +691,12 @@ find_package(JPEG REQUIRED)
 find_package(Draco REQUIRED)
 
 set(OCCT_LIBS
-    TKDESTEP
-    TKDE
+    # OCCT 7.6 toolkit names (7.8+ merged these into TKDESTEP + TKDE)
+    TKXDESTEP
+    TKSTEP
+    TKSTEP209
+    TKSTEPAttr
+    TKSTEPBase
     TKXCAF
     TKXSBase
     TKVCAF
