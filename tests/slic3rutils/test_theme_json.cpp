@@ -28,7 +28,14 @@ struct DarkMapGuard
     ~DarkMapGuard() { StateColor::ApplyDarkColorOverrides(saved); }
 };
 
-std::string dark_of(const char *light) { return StateColor::GetDarkMap().at(wxColour(light)).GetAsString(wxC2S_HTML_SYNTAX).ToStdString(); }
+// The table's ordering (operator< on wxColour) is private to StateColor.cpp, so look keys up by equality here.
+std::string dark_of(const char *light)
+{
+    for (auto const &p : StateColor::GetDarkMap())
+        if (p.first == wxColour(light))
+            return p.second.GetAsString(wxC2S_HTML_SYNTAX).ToStdString();
+    return "missing";
+}
 
 } // namespace
 
@@ -75,7 +82,7 @@ TEST_CASE("Dark colour overrides replace known keys and skip unknown ones", "[Th
     CHECK(warnings.size() == 1);
     CHECK(StateColor::GetDarkMap().size() == size_before);
     CHECK(dark_of("#009688") == "#112233");
-    CHECK(StateColor::GetDarkMap().count(wxColour("#123456")) == 0);
+    CHECK(dark_of("#123456") == "missing");
 }
 
 TEST_CASE("Reverse (light-mode) lookup follows dark colour overrides", "[ThemeJson]")
