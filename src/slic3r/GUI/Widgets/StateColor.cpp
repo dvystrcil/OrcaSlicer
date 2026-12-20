@@ -190,6 +190,8 @@ std::map<wxColour, wxColour> const & StateColor::GetDarkMap()
     return gDarkColors;
 }
 
+std::vector<std::string> StateColor::ApplyDarkColorOverrides(std::map<std::string, std::string> const &) { return {}; }
+
 void StateColor::SetDarkMode(bool dark) { gDarkMode = dark; }
 
 inline wxColour darkModeColorFor2(wxColour const &color)
