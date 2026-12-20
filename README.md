@@ -1,3 +1,10 @@
+> [!NOTE]
+> **This is the code fork of [Quality-First Slicer](https://github.com/dvystrcil/quality-first-slicer)**, not upstream OrcaSlicer.
+> Work happens on **`baseline-2.5.0`** (OrcaSlicer v2.5.0). The project's goals, decisions and how to contribute are in
+> [quality-first-slicer](https://github.com/dvystrcil/quality-first-slicer#readme); start with its
+> [CONTRIBUTING.md](https://github.com/dvystrcil/quality-first-slicer/blob/main/CONTRIBUTING.md).
+> Code issues and pull requests go here, against `baseline-2.5.0`. Everything below is upstream's README, kept unchanged.
+
 <div align="center">
 
 <picture>
