@@ -203,9 +203,6 @@
 #include "wxExtensions.hpp"
 #include "../Utils/PrintHost.hpp"
 #include "MainFrame.hpp"
-#ifdef SLIC3R_CAD
-#include "slic3r/GUI/CAD/DesignPanel.hpp"
-#endif
 #include "format.hpp"
 #include "3DScene.hpp"
 #include "GLCanvas3D.hpp"
@@ -10056,10 +10053,10 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
             obj_idxs.insert(obj_idxs.end(), loaded_idxs.begin(), loaded_idxs.end());
 
             // load_model_objects only transfers ModelObjects; carry the Model-level CAD recipe
-            // onto the plater model so the Design tab can rehydrate the editable feature tree on
-            // reopen. Assigned unconditionally on the project-replacing path so that opening a
-            // project without a recipe clears whatever the previous one left behind; importing a
-            // plain model into the open project leaves the current recipe alone.
+            // onto the plater model so it is written back unchanged on save. Assigned
+            // unconditionally on the project-replacing path so that opening a project without a
+            // recipe clears whatever the previous one left behind; importing a plain model into
+            // the open project leaves the current recipe alone.
             if (is_project_file) {
                 q->model().cad_recipe = model.cad_recipe;
                 loaded_cad_recipe     = !model.cad_recipe.empty();
@@ -10281,34 +10278,16 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
     //    q->model().stl_design_country = "";
     //}
 
-    // A CAD project legitimately carries no mesh: the model lives in the feature tree until it is
-    // committed to the plate. Warning "no geometry data" for one is false, and it is the LAST thing
-    // a user sees after opening a design they spent an hour on — it reads as "your work is gone"
-    // when the recipe has in fact just been loaded and the Design tab will rehydrate it. Count a
-    // recipe that came from THESE files as geometry.
-    //
-    // Only where the Design tab can actually show it, though. With the CAD feature switched off
-    // (or not built) the recipe is still carried through to the next save, but nothing will
-    // display it, so an empty plate needs saying — and saying why.
-    bool cad_can_show = false;
-#ifdef SLIC3R_CAD
-    cad_can_show = wxGetApp().is_enable_cad_feature();
-#endif
-    if (tolal_model_count <= 0 && !q->m_exported_file && (!loaded_cad_recipe || !cad_can_show)) {
+    // A project made in upstream OrcaSlicer's Design tab can carry only a CAD recipe and no mesh.
+    // This build has no Design tab, so nothing can display it: say so, and say the recipe is kept
+    // for the next save, rather than "no geometry data", which reads as "your work is gone".
+    if (tolal_model_count <= 0 && !q->m_exported_file) {
         dlg.Hide();
         if (!is_user_cancel) {
-#ifdef SLIC3R_CAD
-            const wxString cad_only_text =
-                _L("This project contains a model made in the Design tab and no other geometry. "
-                   "Enable \"CAD feature (experimental)\" in Preferences and restart to see and edit it; "
-                   "it is kept when the project is saved.");
-#else
-            // A build without the Design tab has no preference to point at.
             const wxString cad_only_text =
                 _L("This project contains only a model made in a Design tab, which this build does not include. "
                    "Open it in an OrcaSlicer build with the Design tab to edit it; "
                    "it is kept when the project is saved.");
-#endif
             const wxString text = loaded_cad_recipe ? cad_only_text : _L("The file does not contain any geometry data.");
             MessageDialog msg(wxGetApp().mainframe, text, _L("Warning"), wxOK | wxICON_WARNING);
             msg.ShowModal();
@@ -10896,16 +10875,6 @@ void Plater::priv::reset(bool apply_presets_change, bool reload_presets)
         object_list_changed();
     }
 
-#ifdef SLIC3R_CAD
-    // Same reason as the recipe, one level up: the Design tab keeps the editable document, not
-    // the Model, so clearing the recipe alone leaves the tab showing the previous project's
-    // feature tree — and its next edit syncs that tree straight back into the new project.
-    // It runs only once the scene is rebuilt: clearing hands the keyboard to the Design canvas,
-    // and when the app has no focus that activates the main window, whose 3D view repaints on
-    // the spot. Before update() that repaint picks against the plates reinit() deleted.
-    if (DesignPanel* design = DesignPanel::if_built())
-        design->clear_document();
-#endif
 
     project.reset();
 
@@ -14643,13 +14612,6 @@ void Plater::priv::unbind_canvas_event_handlers()
     if (assemble_view != nullptr)
         assemble_view->get_canvas3d()->unbind_event_handlers();
 
-#ifdef SLIC3R_CAD
-    // The Design tab's viewport is a fourth GLCanvas3D on the same shared GL context, owned by
-    // MainFrame rather than by us — same reach as reset() uses for clear_document(). Null until
-    // the tab has been opened once, so most sessions skip it.
-    if (DesignPanel* design = DesignPanel::if_built())
-        design->unbind_canvas_event_handlers();
-#endif
 }
 
 void Plater::priv::reset_canvas_volumes()
@@ -14660,10 +14622,6 @@ void Plater::priv::reset_canvas_volumes()
     if (preview != nullptr)
         preview->get_canvas3d()->reset_volumes();
 
-#ifdef SLIC3R_CAD
-    if (DesignPanel* design = DesignPanel::if_built())
-        design->reset_canvas_volumes();
-#endif
 }
 
 bool Plater::priv::check_ams_status_impl(bool is_slice_all)
@@ -19174,11 +19132,6 @@ Sidebar::DockingState Plater::get_sidebar_docking_state() const { return p->get_
 void Plater::reset_window_layout()
 {
     p->reset_window_layout();
-#ifdef SLIC3R_CAD
-    // The Design tab docks its own sidebar.
-    if (DesignPanel* design = DesignPanel::if_built())
-        design->reset_window_layout();
-#endif
 }
 
 void Plater::add_dock_pane(wxWindow* window, const std::string& name, const wxString& caption, const std::string& dock,

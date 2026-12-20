@@ -1723,7 +1723,7 @@ public:
     std::vector<std::string> md_name;
     std::vector<std::string> md_value;
 
-    // Opaque parametric CAD recipe (CadDocument::serialize_recipe()), round-tripped through
+    // Opaque parametric CAD recipe written by upstream OrcaSlicer's Design tab, round-tripped through
     // the 3MF as Metadata/orca_cad.bin. Empty for non-CAD projects.
     std::string cad_recipe;
 

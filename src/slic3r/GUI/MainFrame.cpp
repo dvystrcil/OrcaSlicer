@@ -94,10 +94,6 @@
 #include "I18N.hpp"
 #include "GLCanvas3D.hpp"
 #include "Plater.hpp"
-#ifdef SLIC3R_CAD
-#include "slic3r/GUI/CAD/DesignPanel.hpp"
-#include "slic3r/GUI/CAD/McpControl.hpp"
-#endif
 #include "WebViewDialog.hpp"
 #include "../Utils/Process.hpp"
 // BBS
@@ -852,9 +848,6 @@ bool MainFrame::handle_global_shortcut(const KeyChord& chord)
 
     switch (*shortcut) {
     case Shortcut::GoToHome:    m_tabpanel->SelectPageByName(TAB_ID_HOME); break;
-#ifdef SLIC3R_CAD
-    case Shortcut::GoToDesign:  m_tabpanel->SelectPageByName(TAB_ID_DESIGN); break;
-#endif
     case Shortcut::GoToPrepare: m_tabpanel->SelectPageByName(TAB_ID_PREPARE); break;
     case Shortcut::GoToPreview: m_tabpanel->SelectPageByName(TAB_ID_PREVIEW); break;
     case Shortcut::GoToDevice:
@@ -881,9 +874,6 @@ bool MainFrame::handle_global_shortcut(const KeyChord& chord)
             // Focus the tab bar on any page but the canvases, since CHAR_HOOK gets no keys while a web page has focus
             wxWindow* const page = m_tabpanel->GetCurrentPage();
             bool keeps_focus = page == m_plater;
-#ifdef SLIC3R_CAD
-            keeps_focus = keeps_focus || page == m_design_page;
-#endif
             if (!keeps_focus)
                 m_tabpanel->GetBtnsListCtrl()->SetFocus();
         }
@@ -1237,14 +1227,6 @@ void MainFrame::update_layout()
         // append instead, and by now the other built-in tabs are already in place).
         const int home_idx = m_tabpanel->FindPageByName(TAB_ID_HOME);
         size_t prepare_pos = (home_idx == wxNOT_FOUND) ? 0 : static_cast<size_t>(home_idx) + 1;
-#ifdef SLIC3R_CAD
-        // Design sits between Home and Prepare, so it goes in first and pushes Prepare along.
-        // The page only exists when the experimental CAD feature is enabled.
-        if (m_design_page != nullptr) {
-            m_design_page->Reparent(m_tabpanel);
-            m_tabpanel->InsertPage(prepare_pos++, TAB_ID_DESIGN, m_design_page, _L("Design"), "tab_design_active");
-        }
-#endif
         m_tabpanel->InsertPage(prepare_pos, TAB_ID_PREPARE, m_plater, _L("Prepare"), "tab_3d_active");
         m_tabpanel->InsertPage(prepare_pos + 1, TAB_ID_PREVIEW, m_plater, _L("Preview"), "tab_preview_active");
         m_main_sizer->Add(m_tabpanel, 1, wxEXPAND | wxTOP, 0);
@@ -1342,10 +1324,6 @@ void MainFrame::shutdown()
     m_plugin_pages.shutdown();
     if (m_plater != nullptr)
         m_plater->remove_dock_panes();
-#ifdef SLIC3R_CAD
-    if (DesignPanel* design = DesignPanel::if_built())
-        design->shutdown();
-#endif
 #ifdef __WXGTK__
     // Edge panels are child windows — wxWidgets destroys them automatically.
     m_edge_bottom = nullptr;
@@ -1469,22 +1447,6 @@ void MainFrame::show_option(bool show)
     }
 }
 
-void MainFrame::set_undo_redo_enabled(bool undo, bool redo)
-{
-#ifndef __APPLE__
-    m_topbar->EnableUndoRedo(undo, redo);
-#else
-    (void) undo; (void) redo;   // macOS has no top bar; Edit asks the tab when it opens
-#endif
-}
-
-#ifdef SLIC3R_CAD
-DesignPanel* MainFrame::shown_design_panel() const
-{
-    DesignPanel* design = DesignPanel::if_built();
-    return (design != nullptr && m_design_page != nullptr && m_design_page->IsShownOnScreen()) ? design : nullptr;
-}
-#endif
 
 void MainFrame::init_tabpanel() {
     // wxNB_NOPAGETHEME: Disable Windows Vista theme for the Notebook background. The theme performance is terrible on
@@ -1534,23 +1496,9 @@ void MainFrame::init_tabpanel() {
         }
         //else if (panel == m_param_panel)
         //    m_param_panel->OnActivate();
-#ifdef SLIC3R_CAD
-        else if (m_design_page != nullptr && panel == m_design_page) {
-            // Re-sync the Design bed to the active printer: the panel is built before the
-            // printer profile is fully applied, so its bed must refresh on activation or the
-            // grid (true bed) spills past the stale default bed quad.
-            DesignPanel::ensure()->on_tab_shown();
-        }
-#endif
         else if (panel == m_monitor_page) {
             //monitor
         }
-#ifdef SLIC3R_CAD
-        // Any page that is not Design takes the Design status line down with it — see
-        // DesignPanel::on_tab_hidden for why the popup does not follow the page on its own.
-        if (DesignPanel* design = DesignPanel::if_built(); design != nullptr && panel != m_design_page)
-            design->on_tab_hidden();
-#endif
 #ifndef __APPLE__
         if (m_last_selected_tab == TAB_ID_PREPARE) {
             m_topbar->EnableUndoRedoItems();
@@ -1558,11 +1506,6 @@ void MainFrame::init_tabpanel() {
         else {
             m_topbar->DisableUndoRedoItems();
         }
-#endif
-#ifdef SLIC3R_CAD
-        // Design keeps its own history, and the top bar's Undo/Redo drive it while it is shown.
-        if (m_design_page != nullptr && panel == m_design_page)
-            DesignPanel::ensure()->update_undo_redo_buttons();
 #endif
 
         if (panel)
@@ -1587,18 +1530,6 @@ void MainFrame::init_tabpanel() {
 
     wxGetApp().plater_ = m_plater;
 
-#ifdef SLIC3R_CAD
-    // The experimental feature is off by default, and when it is off the page is never
-    // created, so the tab does not appear at all (the preference takes effect on the next
-    // start, like the other feature toggles). Nor in the G-code viewer, which has no Design tab to put
-    // it in — and no business opening a control socket onto one.
-    if (wxGetApp().is_enable_cad_feature() && wxGetApp().is_editor()) {
-        // Experimental and heavy enough that building it unasked would cost more than it saves.
-        m_design_page = new LazyPage<DesignPanel>(this, TAB_ID_DESIGN, -1);
-        m_lazy_pages.push_back(m_design_page);
-        start_mcp_control_if_enabled();   // opens the MCP socket iff ORCA_CAD_MCP is set
-    }
-#endif
 
     create_preset_tabs();
 
@@ -2789,9 +2720,6 @@ void MainFrame::on_dpi_changed(const wxRect& suggested_rect)
     MonitorPanel::when_built([](MonitorPanel& monitor) { monitor.msw_rescale(); });
     MultiMachinePage::when_built([](MultiMachinePage& multi_machine) { multi_machine.msw_rescale(); });
     CalibrationPanel::when_built([](CalibrationPanel& calibration) { calibration.msw_rescale(); });
-#ifdef SLIC3R_CAD
-    DesignPanel::when_built([](DesignPanel& design) { design.msw_rescale(); });
-#endif
 
     // BBS
 #if 0
@@ -2856,9 +2784,6 @@ void MainFrame::on_sys_color_changed()
     wxGetApp().plater()->sys_color_changed();
     MonitorPanel::when_built([](MonitorPanel& monitor) { monitor.on_sys_color_changed(); });
     CalibrationPanel::when_built([](CalibrationPanel& calibration) { calibration.on_sys_color_changed(); });
-#ifdef SLIC3R_CAD
-    DesignPanel::when_built([](DesignPanel& design) { design.on_sys_color_changed(); });
-#endif
     // update Tabs
     for (auto tab : wxGetApp().tabs_list)
         tab->sys_color_changed();
@@ -3205,26 +3130,14 @@ void MainFrame::init_menubar_as_editor()
         // BBS undo
         append_shortcut_item(editMenu, Shortcut::Undo, true, _L("Undo"),
             _L("Undo"), [this](wxCommandEvent&) {
-#ifdef SLIC3R_CAD
-                if (DesignPanel* dp = shown_design_panel()) { dp->menu_undo_redo(false); return; }
-#endif
                 m_plater->undo(); },
             "menu_undo", nullptr, [this](){
-#ifdef SLIC3R_CAD
-                if (DesignPanel* dp = shown_design_panel()) return dp->menu_can_undo_redo(false);
-#endif
                 return m_plater->can_undo(); }, this);
         // BBS redo
         append_shortcut_item(editMenu, Shortcut::Redo, true, _L("Redo"),
             _L("Redo"), [this](wxCommandEvent&) {
-#ifdef SLIC3R_CAD
-                if (DesignPanel* dp = shown_design_panel()) { dp->menu_undo_redo(true); return; }
-#endif
                 m_plater->redo(); },
             "menu_redo", nullptr, [this](){
-#ifdef SLIC3R_CAD
-                if (DesignPanel* dp = shown_design_panel()) return dp->menu_can_undo_redo(true);
-#endif
                 return m_plater->can_redo(); }, this);
         editMenu->AppendSeparator();
         // BBS Cut TODO
@@ -3272,14 +3185,8 @@ void MainFrame::init_menubar_as_editor()
                 if (handle_key_event(e)) {
                     return;
                 }
-#ifdef SLIC3R_CAD
-                if (DesignPanel* dp = shown_design_panel()) { dp->menu_undo_redo(false); return; }
-#endif
                 m_plater->undo(); },
             "", nullptr, [this](){
-#ifdef SLIC3R_CAD
-                if (DesignPanel* dp = shown_design_panel()) return dp->menu_can_undo_redo(false);
-#endif
                 return m_plater->can_undo(); }, this);
         // BBS redo
         append_shortcut_item(editMenu, Shortcut::Redo, false, _L("Redo"),
@@ -3291,14 +3198,8 @@ void MainFrame::init_menubar_as_editor()
                 if (handle_key_event(e)) {
                     return;
                 }
-#ifdef SLIC3R_CAD
-                if (DesignPanel* dp = shown_design_panel()) { dp->menu_undo_redo(true); return; }
-#endif
                 m_plater->redo(); },
             "", nullptr, [this](){
-#ifdef SLIC3R_CAD
-                if (DesignPanel* dp = shown_design_panel()) return dp->menu_can_undo_redo(true);
-#endif
                 return m_plater->can_redo(); }, this);
         editMenu->AppendSeparator();
         // BBS Cut TODO
@@ -3519,10 +3420,6 @@ void MainFrame::init_menubar_as_editor()
             viewMenu, wxID_ANY, _L("Reset Window Layout"), _L("Reset to default window layout"),
             [this](wxCommandEvent&) { m_plater->reset_window_layout(); }, "", this,
             [this]() {
-#ifdef SLIC3R_CAD
-                if (shown_design_panel() != nullptr)
-                    return true;
-#endif
                 return is_prepare_or_preview_tab() && m_plater->is_sidebar_enabled();
             },
             this);

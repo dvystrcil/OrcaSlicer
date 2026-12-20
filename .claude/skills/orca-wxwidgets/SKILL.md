@@ -51,8 +51,7 @@ $WX = Resolve-Path deps\*\dep_wxWidgets-prefix\src\dep_wxWidgets, deps\*\*\dep_w
 `interface/wx/<class>.h` is the documentation; `src/common` holds shared behaviour and
 `src/{msw,osx,gtk,unix,generic}` the per-port implementation. When the docs and the source disagree,
 the source is what runs — the references mark such facts **[source]**. Orca-side design docs live in
-`docs/HLSD/` (`keyboard-shortcuts.md`, `deferred-page-construction.md`, `design-tab.md`,
-`printer-agent.md`).
+`docs/HLSD/` (`keyboard-shortcuts.md`, `deferred-page-construction.md`, `printer-agent.md`).
 
 ## Golden rules
 
@@ -115,7 +114,7 @@ the source is what runs — the references mark such facts **[source]**. Orca-si
     global pointer coordinates (`wxGetMousePosition()`) in logic that must work on Wayland; decide
     X11/Wayland at runtime with `is_running_on_wayland()`. → `platforms.md`
 14. **Registration.** New sources go into `SLIC3R_GUI_SOURCES` in `src/slic3r/CMakeLists.txt` (platform-only
-    files into the `if (WIN32)` / `if (APPLE)` blocks, CAD UI into `if (SLIC3R_CAD)`, `GUI/DeviceCore` /
+    files into the `if (WIN32)` / `if (APPLE)` blocks, `GUI/DeviceCore` /
     `GUI/DeviceTab` files into their own `CMakeLists.txt`), and a new file with translatable strings into
     `localization/i18n/list.txt`. → `orca-architecture.md`, `strings-i18n-files.md`
 
