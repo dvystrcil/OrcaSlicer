@@ -144,3 +144,59 @@ TEST_CASE("Reconfiguring the agent follows the saved server and returns to the d
     boost::system::error_code ec;
     fs::remove_all(dir, ec);
 }
+
+TEST_CASE("Changing to the same server, written differently, needs no sign-out", "[CloudServerUrl]")
+{
+    const CloudServerUrls current{"https://orca.example.com", "https://orca.example.com", "https://orca.example.com"};
+    CHECK_FALSE(server_change_needs_sign_out(current, current));
+    CHECK_FALSE(server_change_needs_sign_out(current, CloudServerUrls::all("https://orca.example.com/")));
+    CHECK_FALSE(server_change_needs_sign_out(current, CloudServerUrls::all("HTTPS://Orca.Example.com")));
+}
+
+TEST_CASE("Changing to another server needs a sign-out", "[CloudServerUrl]")
+{
+    const CloudServerUrls current = CloudServerUrls::all("https://orca.example.com");
+    CHECK(server_change_needs_sign_out(current, CloudServerUrls::all("https://other.example.com")));
+    CHECK(server_change_needs_sign_out(current, CloudServerUrls::all("https://orca.example.com:8443")));
+    CHECK(server_change_needs_sign_out(current, CloudServerUrls::all("http://localhost:3000")));
+}
+
+TEST_CASE("A change to any one of the three URLs needs a sign-out", "[CloudServerUrl]")
+{
+    const CloudServerUrls current = CloudServerUrls::all("https://orca.example.com");
+    CloudServerUrls       next    = current;
+    next.auth                     = "https://auth.example.com";
+    CHECK(server_change_needs_sign_out(current, next));
+    next       = current;
+    next.api   = "https://api.example.com";
+    CHECK(server_change_needs_sign_out(current, next));
+    next       = current;
+    next.cloud = "https://cloud.example.com";
+    CHECK(server_change_needs_sign_out(current, next));
+}
+
+TEST_CASE("The agent reports its URLs and its compiled defaults", "[CloudServerUrl]")
+{
+    namespace fs = boost::filesystem;
+    const fs::path dir = fs::temp_directory_path() / fs::unique_path("cloud-server-url-%%%%-%%%%");
+    fs::create_directories(dir);
+
+    {
+        auto agent = std::make_unique<OrcaCloudServiceAgent>(dir.string());
+        const CloudServerUrls defaults = OrcaCloudServiceAgent::default_urls();
+        CHECK_FALSE(server_change_needs_sign_out(agent->current_urls(), defaults));
+        CHECK(defaults.cloud == agent->get_cloud_base_url());
+
+        AppConfig config;
+        set_cloud_server_url(config, "https://orca.example.com");
+        agent->configure_urls(&config);
+        const CloudServerUrls now = agent->current_urls();
+        CHECK(now.api == "https://orca.example.com");
+        CHECK(now.auth == "https://orca.example.com");
+        CHECK(now.cloud == "https://orca.example.com");
+        CHECK(server_change_needs_sign_out(now, defaults));
+    }
+
+    boost::system::error_code ec;
+    fs::remove_all(dir, ec);
+}

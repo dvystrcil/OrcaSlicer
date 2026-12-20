@@ -35,6 +35,21 @@ struct CloudServerUrlResult
 // except plain http:// to this computer (localhost or 127.0.0.1) for a local test server.
 CloudServerUrlResult normalize_cloud_server_url(const std::string& input);
 
+// The three base URLs the Orca cloud agent talks to.
+struct CloudServerUrls
+{
+    std::string api;
+    std::string auth;
+    std::string cloud;
+
+    static CloudServerUrls all(const std::string& url) { return {url, url, url}; }
+};
+
+// True when moving from `current` to `next` changes any of the three servers, compared after
+// normalisation (so "https://a/" and "https://a" are the same). The session's tokens belong to
+// the current servers, so such a change must sign out first.
+bool server_change_needs_sign_out(const CloudServerUrls& current, const CloudServerUrls& next);
+
 // Writes a URL from normalize_cloud_server_url() to the three cloud URL keys.
 // Leaves every other key alone, stealth_mode and sync_user_preset included.
 void set_cloud_server_url(AppConfig& config, const std::string& normalized_url);

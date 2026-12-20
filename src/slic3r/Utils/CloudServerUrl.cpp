@@ -57,6 +57,8 @@ CloudServerUrlResult normalize_cloud_server_url(const std::string& input)
     return {CloudServerUrlError::None, (secure ? "https://" : "http://") + authority + path};
 }
 
+bool server_change_needs_sign_out(const CloudServerUrls&, const CloudServerUrls&) { return false; }
+
 void set_cloud_server_url(AppConfig& config, const std::string& normalized_url)
 {
     config.set(CLOUD_SERVER_API_URL_KEY, normalized_url);
