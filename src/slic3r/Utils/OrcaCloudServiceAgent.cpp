@@ -1,5 +1,6 @@
 #include "OrcaCloudServiceAgent.hpp"
 #include "CloudProvider.hpp"
+#include "CloudServerUrl.hpp"
 #include "Http.hpp"
 #include "bambu_networking.hpp"
 #include "ICloudServiceAgent.hpp"
@@ -116,9 +117,9 @@ constexpr const char* ORCA_CLOUD_LOGIN_PATH = "/orcaslicer-login";
 // user. The cloud pane reloads the returned token into the webview (see build_web_session_*).
 constexpr const char* ORCA_WEB_SESSION_HANDOFF_PATH = "/api/v1/account/web-session-handoff";
 
-constexpr const char* CONFIG_ORCA_API_URL   = "orca_api_url";
-constexpr const char* CONFIG_ORCA_AUTH_URL  = "orca_auth_url";
-constexpr const char* CONFIG_ORCA_CLOUD_URL = "orca_cloud_url";
+constexpr const char* CONFIG_ORCA_API_URL   = CLOUD_SERVER_API_URL_KEY;
+constexpr const char* CONFIG_ORCA_AUTH_URL  = CLOUD_SERVER_AUTH_URL_KEY;
+constexpr const char* CONFIG_ORCA_CLOUD_URL = CLOUD_SERVER_CLOUD_URL_KEY;
 constexpr const char* CONFIG_ORCA_PUB_KEY   = "orca_pub_key";
 
 constexpr const char* SECRET_STORE_SERVICE = "OrcaSlicer/Auth";
@@ -578,25 +579,18 @@ void OrcaCloudServiceAgent::configure_urls(AppConfig* app_config)
     // Read token storage preference
     m_use_encrypted_token_file = app_config->get_bool(SETTING_USE_ENCRYPTED_TOKEN_FILE);
 
-    std::string api_url = app_config->get(CONFIG_ORCA_API_URL);
-    if (!api_url.empty()) {
-        api_base_url = api_url;
-    }
-
-    std::string auth_url = app_config->get(CONFIG_ORCA_AUTH_URL);
-    if (!auth_url.empty()) {
-        auth_base_url = auth_url;
-    }
-
-    std::string cloud_url = app_config->get(CONFIG_ORCA_CLOUD_URL);
-    if (!cloud_url.empty()) {
-        cloud_base_url = cloud_url;
-    }
-
-    std::string pub_key = app_config->get(CONFIG_ORCA_PUB_KEY);
-    if (!pub_key.empty()) {
-        auth_headers["apikey"] = pub_key;
-    }
+    // An empty or missing key means the compiled default. This runs again when the Login
+    // dialog changes the server, so a cleared key must restore the default, not keep the old value.
+    auto value_or = [app_config](const char* key, const char* fallback) {
+        std::string value = app_config->get(key);
+        return value.empty() ? std::string(fallback) : value;
+    };
+    api_base_url   = value_or(CONFIG_ORCA_API_URL, ORCA_DEFAULT_API_URL);
+    auth_base_url  = value_or(CONFIG_ORCA_AUTH_URL, ORCA_DEFAULT_AUTH_URL);
+    cloud_base_url = value_or(CONFIG_ORCA_CLOUD_URL, ORCA_DEFAULT_CLOUD_URL);
+    const std::string pub_key = value_or(CONFIG_ORCA_PUB_KEY, ORCA_DEFAULT_PUB_KEY);
+    std::lock_guard<std::mutex> lock(headers_mutex);
+    auth_headers["apikey"] = pub_key;
 }
 
 void OrcaCloudServiceAgent::set_api_base_url(const std::string& url) { api_base_url = url; }

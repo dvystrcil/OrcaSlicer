@@ -17,6 +17,8 @@
 #include "slic3r/GUI/wxExtensions.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/Utils/NetworkAgent.hpp"
+#include "slic3r/Utils/CloudServerUrl.hpp"
+#include "slic3r/Utils/OrcaCloudServiceAgent.hpp"
 #include "libslic3r_version.h"
 
 #include <string>
@@ -32,6 +34,9 @@
 #include <wx/timer.h>
 #include <wx/toolbar.h>
 #include <wx/textdlg.h>
+#include <wx/button.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
 
 #include <wx/webview.h>
 #include <wx/utils.h>
@@ -193,6 +198,11 @@ ZUserLogin::ZUserLogin(std::shared_ptr<ICloudServiceAgent> cloud_agent)
         Bind(wxEVT_WEBVIEW_FULLSCREEN_CHANGED, &ZUserLogin::OnFullScreenChanged, this, m_browser->GetId());
         Bind(wxEVT_WEBVIEW_SCRIPT_MESSAGE_RECEIVED, &ZUserLogin::OnScriptMessage, this, m_browser->GetId());
 
+        wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
+        add_server_row(sizer);
+        sizer->Add(m_browser, 1, wxEXPAND);
+        SetSizer(sizer);
+
         // UI
         SetTitle(_L("Login"));
         // Set a more sensible size for web browsing
@@ -232,6 +242,91 @@ bool ZUserLogin::run() {
     }
 }
 
+
+void ZUserLogin::add_server_row(wxSizer* sizer)
+{
+    auto orca = std::dynamic_pointer_cast<OrcaCloudServiceAgent>(m_cloud_agent);
+    if (!orca)
+        return;
+
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    // TRN Label of the field that holds the address of the cloud server to log in to.
+    row->Add(new wxStaticText(this, wxID_ANY, _L("Server")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+    m_server_input = new wxTextCtrl(this, wxID_ANY, wxString::FromUTF8(orca->get_cloud_base_url()), wxDefaultPosition,
+                                    wxDefaultSize, wxTE_PROCESS_ENTER);
+    m_server_input->SetToolTip(_L("Address of the cloud server, for example a self-hosted server. Plain http:// is allowed only for localhost."));
+    row->Add(m_server_input, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+    // TRN Button that switches the Login dialog to the cloud server typed in the field next to it.
+    auto* use_button = new wxButton(this, wxID_ANY, _L_CONTEXT("Use", "Cloud server"));
+    row->Add(use_button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+    auto* reset_button = new wxButton(this, wxID_ANY, _L("Reset to OrcaCloud"));
+    row->Add(reset_button, 0, wxALIGN_CENTER_VERTICAL);
+
+    m_server_input->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { use_server(false); });
+    use_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { use_server(false); });
+    reset_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { use_server(true); });
+
+    sizer->Add(row, 0, wxEXPAND | wxALL, FromDIP(8));
+
+    // Preset sync is what a self-hosted server is for, and stealth mode turns it off. Say so,
+    // but leave the choice to the user.
+    if (wxGetApp().app_config->get_stealth_mode()) {
+        auto* note = new wxStaticText(this, wxID_ANY, _L("Stealth mode is on: turn it off in Preferences to sync presets with the cloud."));
+        note->SetForegroundColour(wxColour(107, 107, 107));
+        sizer->Add(note, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    }
+}
+
+void ZUserLogin::use_server(bool reset)
+{
+    auto orca = std::dynamic_pointer_cast<OrcaCloudServiceAgent>(m_cloud_agent);
+    if (!orca || !m_server_input)
+        return;
+
+    AppConfig* config = wxGetApp().app_config;
+    if (reset) {
+        reset_cloud_server_url(*config);
+    } else {
+        const CloudServerUrlResult result = normalize_cloud_server_url(into_u8(m_server_input->GetValue()));
+        wxString message;
+        switch (result.error) {
+        case CloudServerUrlError::None: break;
+        case CloudServerUrlError::Empty: message = _L("Enter the address of the cloud server."); break;
+        case CloudServerUrlError::BadScheme: message = _L("The server address must start with https://."); break;
+        case CloudServerUrlError::InsecureHttp:
+            message = _L("Use https:// for this server. Plain http:// is allowed only for localhost and 127.0.0.1.");
+            break;
+        case CloudServerUrlError::NoHost: message = _L("The server address has no host name."); break;
+        case CloudServerUrlError::NotABaseUrl:
+            message = _L("Enter only the server address, without a query, a fragment, a user name or spaces.");
+            break;
+        }
+        if (!result.ok()) {
+            wxMessageBox(message, _L("Server"), wxOK | wxICON_WARNING, this);
+            return;
+        }
+        set_cloud_server_url(*config, result.url);
+    }
+    config->save();
+
+    // The agent reads the URLs only when it is created; read them again so the new server
+    // takes effect without a restart.
+    orca->configure_urls(config);
+    m_server_input->ChangeValue(wxString::FromUTF8(orca->get_cloud_base_url()));
+    BOOST_LOG_TRIVIAL(info) << "login: cloud server set to " << orca->get_cloud_base_url();
+    reload_login_page();
+}
+
+void ZUserLogin::reload_login_page()
+{
+    wxString strlang = wxGetApp().current_language_code_safe();
+    strlang.Replace("_", "-");
+    TargetUrl   = wxString::FromUTF8(m_cloud_agent->get_cloud_login_url(strlang.ToStdString()));
+    m_networkOk = false;
+    if (m_timer)
+        m_timer->Start(8000, wxTIMER_ONE_SHOT);
+    load_url(TargetUrl);
+}
 
 void ZUserLogin::load_url(wxString &url)
 {
