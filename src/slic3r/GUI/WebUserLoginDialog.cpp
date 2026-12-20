@@ -34,7 +34,6 @@
 #include <wx/timer.h>
 #include <wx/toolbar.h>
 #include <wx/textdlg.h>
-#include <wx/button.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 
@@ -57,6 +56,10 @@
 #include <sstream>
 #include <slic3r/GUI/Widgets/WebView.hpp>
 #include <slic3r/GUI/Widgets/HyperLink.hpp> // ORCA
+#include "slic3r/GUI/MsgDialog.hpp"
+#include "slic3r/GUI/Widgets/Button.hpp"
+#include "slic3r/GUI/Widgets/StateColor.hpp"
+#include "slic3r/GUI/Widgets/TextInput.hpp"
 
 using namespace nlohmann;
 
@@ -252,14 +255,19 @@ void ZUserLogin::add_server_row(wxSizer* sizer)
     auto* row = new wxBoxSizer(wxHORIZONTAL);
     // TRN Label of the field that holds the address of the cloud server to log in to.
     row->Add(new wxStaticText(this, wxID_ANY, _L("Server")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
-    m_server_input = new wxTextCtrl(this, wxID_ANY, wxString::FromUTF8(orca->get_cloud_base_url()), wxDefaultPosition,
-                                    wxDefaultSize, wxTE_PROCESS_ENTER);
+    m_server_input = new ::TextInput(this, from_u8(orca->get_cloud_base_url()), "", "", wxDefaultPosition,
+                                     wxSize(-1, FromDIP(30)), wxTE_PROCESS_ENTER);
+#ifdef __WXOSX__
+    m_server_input->GetTextCtrl()->OSXDisableAllSmartSubstitutions(); // no smart quotes or dashes in a URL
+#endif
     m_server_input->SetToolTip(_L("Address of the cloud server, for example a self-hosted server. Plain http:// is allowed only for localhost."));
     row->Add(m_server_input, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
     // TRN Button that switches the Login dialog to the cloud server typed in the field next to it.
-    auto* use_button = new wxButton(this, wxID_ANY, _L_CONTEXT("Use", "Cloud server"));
+    auto* use_button = new Button(this, _L_CONTEXT("Use", "Cloud server"));
+    use_button->SetStyle(ButtonStyle::Confirm, ButtonType::Parameter);
     row->Add(use_button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
-    auto* reset_button = new wxButton(this, wxID_ANY, _L("Reset to OrcaCloud"));
+    auto* reset_button = new Button(this, _L("Reset to OrcaCloud"));
+    reset_button->SetStyle(ButtonStyle::Regular, ButtonType::Parameter);
     row->Add(reset_button, 0, wxALIGN_CENTER_VERTICAL);
 
     m_server_input->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { use_server(false); });
@@ -272,7 +280,7 @@ void ZUserLogin::add_server_row(wxSizer* sizer)
     // but leave the choice to the user.
     if (wxGetApp().app_config->get_stealth_mode()) {
         auto* note = new wxStaticText(this, wxID_ANY, _L("Stealth mode is on: turn it off in Preferences to sync presets with the cloud."));
-        note->SetForegroundColour(wxColour(107, 107, 107));
+        note->SetForegroundColour(StateColor::darkModeColorFor(wxColour("#6B6B6B")));
         sizer->Add(note, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
     }
 }
@@ -287,7 +295,7 @@ void ZUserLogin::use_server(bool reset)
     if (reset) {
         reset_cloud_server_url(*config);
     } else {
-        const CloudServerUrlResult result = normalize_cloud_server_url(into_u8(m_server_input->GetValue()));
+        const CloudServerUrlResult result = normalize_cloud_server_url(into_u8(m_server_input->GetTextCtrl()->GetValue()));
         wxString message;
         switch (result.error) {
         case CloudServerUrlError::None: break;
@@ -302,7 +310,8 @@ void ZUserLogin::use_server(bool reset)
             break;
         }
         if (!result.ok()) {
-            wxMessageBox(message, _L("Server"), wxOK | wxICON_WARNING, this);
+            MessageDialog dlg(this, message, _L("Server"), wxOK | wxICON_WARNING);
+            dlg.ShowModal();
             return;
         }
         set_cloud_server_url(*config, result.url);
@@ -312,7 +321,7 @@ void ZUserLogin::use_server(bool reset)
     // The agent reads the URLs only when it is created; read them again so the new server
     // takes effect without a restart.
     orca->configure_urls(config);
-    m_server_input->ChangeValue(wxString::FromUTF8(orca->get_cloud_base_url()));
+    m_server_input->GetTextCtrl()->ChangeValue(from_u8(orca->get_cloud_base_url()));
     BOOST_LOG_TRIVIAL(info) << "login: cloud server set to " << orca->get_cloud_base_url();
     reload_login_page();
 }
