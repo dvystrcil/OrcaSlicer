@@ -1252,8 +1252,14 @@ std::vector<int> get_min_flush_volumes(const DynamicPrintConfig &full_config, si
     //const auto& full_config = wxGetApp().preset_bundle->full_config();
     //auto& printer_config = wxGetApp().preset_bundle->printers.get_edited_preset().config;
 
+    // Orca: the CLI passes its project config, which holds only the keys the loaded presets set, so
+    //       any option read here can be missing or shorter than the nozzle or filament count.
+    auto value_at = [](const auto &values, size_t idx, auto fallback) {
+        return idx < values.size() ? values[idx] : fallback;
+    };
+
     const ConfigOptionFloatsNullable* nozzle_volume_opt = full_config.option<ConfigOptionFloatsNullable>("nozzle_volume");
-    int nozzle_volume_val = nozzle_volume_opt ? (int)nozzle_volume_opt->get_at(nozzle_id) : 0;
+    int nozzle_volume_val = nozzle_volume_opt && !nozzle_volume_opt->values.empty() ? (int)nozzle_volume_opt->get_at(nozzle_id) : 0;
 
     const ConfigOptionInt* enable_long_retraction_when_cut_opt = full_config.option<ConfigOptionInt>("enable_long_retraction_when_cut");
     int machine_enabled_level = 0;
@@ -1264,11 +1270,15 @@ std::vector<int> get_min_flush_volumes(const DynamicPrintConfig &full_config, si
     const ConfigOptionBools* long_retractions_when_cut_opt = full_config.option<ConfigOptionBools>("long_retractions_when_cut");
     bool machine_activated = false;
     if (long_retractions_when_cut_opt) {
-        machine_activated = long_retractions_when_cut_opt->values[nozzle_id] == 1;
-        BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": get long_retractions_when_cut from config, value=%1%, activated=%2%")%long_retractions_when_cut_opt->values[0] %machine_activated;
+        machine_activated = value_at(long_retractions_when_cut_opt->values, nozzle_id, (unsigned char) 0) == 1;
+        BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": get long_retractions_when_cut from config, value=%1%, activated=%2%")%long_retractions_when_cut_opt->serialize() %machine_activated;
     }
 
-    size_t filament_size = full_config.option<ConfigOptionFloats>("filament_diameter")->values.size();
+    // Without filament_diameter, size by filament_colour: the CLI pads it to the filament count.
+    const ConfigOptionFloats*  filament_diameter_opt = full_config.option<ConfigOptionFloats>("filament_diameter");
+    const ConfigOptionStrings* filament_colour_opt   = full_config.option<ConfigOptionStrings>("filament_colour");
+    size_t filament_size = filament_diameter_opt ? filament_diameter_opt->values.size() :
+                           filament_colour_opt   ? filament_colour_opt->values.size() : 0;
     std::vector<double> filament_retraction_distance_when_cut(filament_size, 18.0f), printer_retraction_distance_when_cut(filament_size, 18.0f);
     std::vector<unsigned char> filament_long_retractions_when_cut(filament_size, 0);
     const ConfigOptionFloats* filament_retraction_distances_when_cut_opt = full_config.option<ConfigOptionFloats>("filament_retraction_distances_when_cut");
@@ -1291,18 +1301,19 @@ std::vector<int> get_min_flush_volumes(const DynamicPrintConfig &full_config, si
 
     for (size_t idx = 0; idx < filament_size; ++idx) {
         int extra_flush_volume = nozzle_volume_val;
-        int retract_length = machine_enabled_level && machine_activated ? printer_retraction_distance_when_cut[nozzle_id] : 0;
+        const double printer_retract_length = value_at(printer_retraction_distance_when_cut, nozzle_id, 18.0);
+        int retract_length = machine_enabled_level && machine_activated ? printer_retract_length : 0;
 
-        unsigned char filament_activated = filament_long_retractions_when_cut[idx];
-        double filament_retract_length = filament_retraction_distance_when_cut[idx];
+        unsigned char filament_activated = value_at(filament_long_retractions_when_cut, idx, (unsigned char) 0);
+        double filament_retract_length = value_at(filament_retraction_distance_when_cut, idx, 18.0);
 
         if (filament_activated == 0)
             retract_length = 0;
         else if (filament_activated == 1 && machine_enabled_level == LongRectrationLevel::EnableFilament) {
             if (!std::isnan(filament_retract_length))
-                retract_length = (int)filament_retraction_distance_when_cut[idx];
+                retract_length = (int)filament_retract_length;
             else
-                retract_length = printer_retraction_distance_when_cut[nozzle_id];
+                retract_length = printer_retract_length;
         }
 
         extra_flush_volume -= PI * 1.75 * 1.75 / 4 * retract_length;
