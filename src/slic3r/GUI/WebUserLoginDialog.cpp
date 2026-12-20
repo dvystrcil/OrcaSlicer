@@ -291,10 +291,9 @@ void ZUserLogin::use_server(bool reset)
     if (!orca || !m_server_input)
         return;
 
-    AppConfig* config = wxGetApp().app_config;
-    if (reset) {
-        reset_cloud_server_url(*config);
-    } else {
+    AppConfig*      config = wxGetApp().app_config;
+    CloudServerUrls next   = OrcaCloudServiceAgent::default_urls();
+    if (!reset) {
         const CloudServerUrlResult result = normalize_cloud_server_url(into_u8(m_server_input->GetTextCtrl()->GetValue()));
         wxString message;
         switch (result.error) {
@@ -314,8 +313,33 @@ void ZUserLogin::use_server(bool reset)
             dlg.ShowModal();
             return;
         }
-        set_cloud_server_url(*config, result.url);
+        next = CloudServerUrls::all(result.url);
     }
+
+    if (!server_change_needs_sign_out(orca->current_urls(), next)) {
+        // Same servers: keep the session and the page. Reset still clears the keys, so the
+        // defaults keep applying if they ever change.
+        if (reset) {
+            reset_cloud_server_url(*config);
+            config->save();
+        }
+        m_server_input->GetTextCtrl()->ChangeValue(from_u8(orca->get_cloud_base_url()));
+        return;
+    }
+
+    // The session's access and refresh tokens were issued by the old server and must never be
+    // sent to the new one, so sign out before the URLs change. This is the app's normal sign-out
+    // (it also tells the old server and resets the cloud pane). The agent call after it wipes a
+    // stored token too when no session is live; any logout request it makes still goes to the
+    // old server, since the URLs change only after it.
+    if (m_cloud_agent->is_user_login())
+        wxGetApp().request_user_logout(ORCA_CLOUD_PROVIDER, /*user_initiated=*/true);
+    m_cloud_agent->user_logout(/*request=*/true);
+
+    if (reset)
+        reset_cloud_server_url(*config);
+    else
+        set_cloud_server_url(*config, next.cloud);
     config->save();
 
     // The agent reads the URLs only when it is created; read them again so the new server

@@ -161,9 +161,10 @@ public:
     void set_api_base_url(const std::string& url);
     void set_auth_base_url(const std::string& url);
     void set_cloud_base_url(const std::string& url);
-    std::string get_cloud_base_url() const { return cloud_base_url; }
-    CloudServerUrls        current_urls() const { return {}; }
-    static CloudServerUrls default_urls() { return {}; }
+    std::string get_cloud_base_url() const { return cloud_url(); }
+    // The three base URLs now in use, and the compiled defaults Reset restores.
+    CloudServerUrls        current_urls() const;
+    static CloudServerUrls default_urls();
     void set_use_encrypted_token_file(bool use);
     bool get_use_encrypted_token_file() const;
 
@@ -450,9 +451,16 @@ private:
     // Member variables - configuration
     std::string log_dir;
     std::string config_dir;
+    // The Login dialog can change the base URLs on the UI thread while worker threads (health
+    // check, sync, token refresh) build requests from them, so they are only read through the
+    // copying getters below and only written under urls_mutex.
+    mutable std::mutex urls_mutex;
     std::string api_base_url;
     std::string auth_base_url;
     std::string cloud_base_url;
+    std::string api_url() const;
+    std::string auth_url() const;
+    std::string cloud_url() const;
     std::string country_code;
     std::map<std::string, std::string> extra_headers;
     std::map<std::string, std::string> auth_headers;

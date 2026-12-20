@@ -57,7 +57,28 @@ CloudServerUrlResult normalize_cloud_server_url(const std::string& input)
     return {CloudServerUrlError::None, (secure ? "https://" : "http://") + authority + path};
 }
 
-bool server_change_needs_sign_out(const CloudServerUrls&, const CloudServerUrls&) { return false; }
+namespace {
+
+// The form two URLs are compared in. One the check refuses (a hand-edited config value) is
+// compared as typed, without surrounding spaces or trailing slashes.
+std::string comparable(const std::string& url)
+{
+    CloudServerUrlResult r = normalize_cloud_server_url(url);
+    if (r.ok())
+        return r.url;
+    std::string s = boost::algorithm::trim_copy(url);
+    while (!s.empty() && s.back() == '/')
+        s.pop_back();
+    return s;
+}
+
+} // namespace
+
+bool server_change_needs_sign_out(const CloudServerUrls& current, const CloudServerUrls& next)
+{
+    return comparable(current.api) != comparable(next.api) || comparable(current.auth) != comparable(next.auth) ||
+           comparable(current.cloud) != comparable(next.cloud);
+}
 
 void set_cloud_server_url(AppConfig& config, const std::string& normalized_url)
 {
