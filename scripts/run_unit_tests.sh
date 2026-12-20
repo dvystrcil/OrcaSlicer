@@ -69,5 +69,9 @@ fi
 # which run the built orca-slicer binary that this directory does not contain.
 # --no-tests=error fails the job if the filter matches nothing (instead of passing green).
 args=(--test-dir "${TEST_DIR}" -LE "NotWorking|RequiresApp" --no-tests=error --output-junit "$(pwd)/ctest_results.xml" --output-on-failure -j)
+# A bare -j runs one test per CPU and ignores CTEST_PARALLEL_LEVEL (checked with ctest
+# 4.5), so pass the level on explicitly when it is set. A shared self-hosted runner
+# sets it to bound the load; unset keeps the bare -j.
+[ -n "${CTEST_PARALLEL_LEVEL:-}" ] && args+=("${CTEST_PARALLEL_LEVEL}")
 [ -n "${BUILD_CONFIG}" ] && args+=(--build-config "${BUILD_CONFIG}")
 ctest "${args[@]}"

@@ -66,3 +66,60 @@ jobs:
       os: orcaslicer-runner
       build-deps-only: false
       force-build: false
+
+  # Run the unit tests the build leg tars up, the way upstream's unit_tests.yml
+  # does (sparse checkout of the paths the tests read, then
+  # scripts/run_unit_tests.sh), on the same runner so the tests' baked-in
+  # source paths exist. Our own job rather than a call to unit_tests.yml: that
+  # file takes third-party actions by tag and fetches a CMake, and this runner
+  # already has CMake. Tests labelled RequiresApp are skipped by the script.
+  unit-tests-linux-x86_64:
+    name: Linux x86_64 / Unit Tests
+    needs: linux-x86_64
+    if: ${{ !cancelled() && success() }}
+    runs-on: orcaslicer-runner
+    timeout-minutes: 45
+    env:
+      # The runner image sets no locale; the tests need a UTF-8 one.
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github
+            scripts
+            tests
+            resources
+      - name: Restore test artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ github.sha }}-tests-linux-x86_64
+      - name: Unpack and run unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xf build_tests.tar
+          # Bound the parallel tests the same way the build is bounded: this
+          # runner shares its node.
+          export CTEST_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:?unset on this runner}"
+          ctest --version | head -1
+          scripts/run_unit_tests.sh build/tests Release
+          test -s ctest_results.xml
+          echo "UNIT-TESTS-COMPLETE"
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unit-test-logs-linux-x86_64
+          path: build/tests/**/*.log
+          if-no-files-found: ignore
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-results-linux-x86_64
+          path: ctest_results.xml
+          retention-days: 5
+          if-no-files-found: warn
