@@ -1835,13 +1835,6 @@ void PreferencesDialog::create_items()
         SPEED_DIAL_RECENT_COUNT_MAX);
     g_sizer->Add(item_speed_dial_recents);
 
-#ifdef SLIC3R_CAD
-    auto item_cad_feature      = create_item_checkbox(_L("CAD feature (experimental)"),
-        _L("With this option enabled, the Design tab is shown, where models can be built and edited "
-           "parametrically. This feature is experimental and still under development."),
-        "enable_cad_feature", _L("(Requires restart)"));
-    g_sizer->Add(item_cad_feature);
-#endif
 
 #if 0
     g_sizer->Add(create_item_title(_L("Filament Grouping")), 1, wxEXPAND);
@@ -1926,27 +1919,6 @@ void PreferencesDialog::create_items()
     auto reverse_mouse_zoom    = create_item_checkbox(_L("Reverse mouse zoom"), _L("If enabled, reverses the direction of zoom with mouse wheel."), "reverse_mouse_wheel_zoom");
     g_sizer->Add(reverse_mouse_zoom);
 
-#ifdef SLIC3R_CAD
-    // Design-tab only, so it stays out of the way while the CAD feature is switched off.
-    if (wxGetApp().is_enable_cad_feature()) {
-        auto item_connector_face_glyph = create_item_checkbox(_L("Draw mate connectors as a face"),
-            _L("In the Design tab, draw a mate connector as a small face instead of the conventional "
-               "disc with a roll quadrant. A face shows its orientation at a glance, without learning the disc convention. "
-               "Turn this off for the conventional CAD representation."), "design_connector_face_glyph");
-        g_sizer->Add(item_connector_face_glyph);
-
-        // Saved WITH each design (it decides which loops are closed, i.e. what solid a project
-        // rebuilds into), so it applies to designs started from now on; an open design keeps
-        // the rule it was made with.
-        auto item_auto_close_sketch_loops = create_item_checkbox(_L("Auto-close sketch loops"),
-            _L("Treat sketch endpoints within 0.001 mm as one joint and weld the loop shut. "
-               "Off: only exactly coincident endpoints join, so a loop with a tiny gap is "
-               "shown as open instead of being closed for you. Saved with each design; "
-               "applies to designs started after the change."),
-            "auto_close_sketch_loops");
-        g_sizer->Add(item_auto_close_sketch_loops);
-    }
-#endif
 
     std::vector<wxString> ButtonDragActions = {_L("None"), _L("Pan"), _L("Rotate")};
     auto item_left_mouse_drag  = create_item_combobox(_L("Left Mouse Drag"), _L("Set the action that dragging the left mouse button should perform."), "left_mouse_drag_action", ButtonDragActions);

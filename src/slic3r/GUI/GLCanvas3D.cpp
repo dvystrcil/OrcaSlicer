@@ -67,9 +67,6 @@
 #include "slic3r/GUI/Selection.hpp"
 #include "GLCanvas3D.hpp"
 #include "SequentialPrintClearance.hpp"
-#ifdef SLIC3R_CAD
-#include "slic3r/GUI/CAD/DesignSketchTool.hpp"   // Design tab: interactive 2D sketch tool
-#endif
 
 #include <igl/unproject.h>
 
@@ -1162,7 +1159,7 @@ void GLCanvas3D::CenterOfMass::render(GLCanvas3D& canvas)
     const bool preview = canvas.m_canvas_type == ECanvasType::CanvasPreview;
     // The other gizmos work on the surface the marker would cover.
     const GLGizmosManager::EType gizmo = canvas.get_gizmos_manager().get_current_type();
-    if (!wxGetApp().show_center_of_mass() || canvas.m_design_canvas ||
+    if (!wxGetApp().show_center_of_mass() ||
         !(canvas.m_canvas_type == ECanvasType::CanvasView3D || (preview && canvas.m_render_preview)) ||
         (gizmo != GLGizmosManager::Undefined && gizmo != GLGizmosManager::Move && gizmo != GLGizmosManager::Rotate &&
          gizmo != GLGizmosManager::Scale && gizmo != GLGizmosManager::Flatten))
@@ -2864,11 +2861,6 @@ void GLCanvas3D::_render_scene(const Camera& camera, const Size& cnv_size)
     }
     else if (gizmo_type == GLGizmosManager::BrimEars && !camera.is_looking_downward())
         show_grid = false;
-    if (m_design_canvas)
-        // Design tab: the plate grid is generated from the plate's front-left corner, so it
-        // floats mid-cell under the modeling-origin triad. Suppress it here; a CAD grid centred
-        // on the origin is rendered in its place (see _render_cad_grid).
-        show_grid = false;
 
     /* view3D render*/
     int hover_id = (m_hover_plate_idxs.size() > 0)?m_hover_plate_idxs.front():-1;
@@ -2877,11 +2869,6 @@ void GLCanvas3D::_render_scene(const Camera& camera, const Size& cnv_size)
         // floating would read as a rendering fault rather than a deliberate view option.
         if (show_bed) {
             bool show_axes = m_show_world_axes;
-#ifdef SLIC3R_CAD
-            // Design tab: while its reference planes are up they draw their own axes from the modeling
-            // origin, where the bed's triad would otherwise sit on top of them.
-            show_axes = show_axes && !(m_design_sketch_tool != nullptr && m_design_sketch_tool->draws_reference_axes());
-#endif
             _render_bed(camera.get_view_matrix(), camera.get_projection_matrix(), !camera.is_looking_downward(), show_axes);
         }
         m_frame_profiler.mark("bed");
@@ -2889,9 +2876,6 @@ void GLCanvas3D::_render_scene(const Camera& camera, const Size& cnv_size)
         // so there the plate list is the only bed reference in the scene.
         if (show_bed || _is_below_plate_view_active()) //BBS: add outline logic
             _render_platelist(camera.get_view_matrix(), camera.get_projection_matrix(), !camera.is_looking_downward(), only_current, only_body, hover_id, true, show_grid);
-        if (m_design_canvas && show_bed)
-            // Design tab: replace the plate's corner-origin grid with the origin-centred CAD grid.
-            _render_cad_grid(camera.get_view_matrix(), camera.get_projection_matrix());
         m_frame_profiler.mark("plates");
         //BBS: add outline logic
         // Depth pass for object-on-object and self shadows; consumed by the gouraud shader below.
@@ -2990,13 +2974,6 @@ void GLCanvas3D::_render_scene(const Camera& camera, const Size& cnv_size)
         _render_fxaa_pass(static_cast<unsigned int>(cnv_size.get_width()), static_cast<unsigned int>(cnv_size.get_height()));
         m_frame_profiler.mark("fxaa");
     }
-
-    // Design tab: interactive 2D sketch overlay, drawn over the scene but
-    // beneath the UI overlays (toolbars, labels).
-#ifdef SLIC3R_CAD
-    if (m_design_sketch_tool != nullptr && m_design_sketch_tool->has_display())
-        m_design_sketch_tool->render(*this);
-#endif
 
     _capture_scene_cache(camera);
     m_frame_profiler.mark("cache");
@@ -4156,11 +4133,6 @@ void GLCanvas3D::on_char(wxKeyEvent& evt)
     if (imgui_claimed)
         return;
 
-    // Design tab: Delete, Esc, Ctrl+Z/Y and F are NOT handled here. DesignPanel's CHAR_HOOK owns
-    // them (one route per key, whatever holds focus) and only lets a key through to this canvas
-    // when an in-canvas value field is open -- which is exactly when Backspace must edit the
-    // number rather than delete the geometry it measures.
-
     //BBS: add orient deactivate logic
     if (keyCode == WXK_ESCAPE
         && (_deactivate_arrange_menu() || _deactivate_orient_menu()))
@@ -4918,33 +4890,6 @@ void GLCanvas3D::on_mouse(wxMouseEvent& evt)
         if (!m_mouse.dragging && m_tooltip.is_empty() && (m_gizmos.get_current_type() != GLGizmosManager::MmSegmentation || !evt.Moving()))
             return;
     }
-
-    // Design tab: the interactive sketch tool owns the mouse whenever it has
-    // something on screen — an active session OR committed sketch overlays that the user
-    // can click to select. It runs after ImGui (so dialogs still work) but before
-    // camera/toolbar/gizmo handling; on_mouse returns false for events it doesn't consume
-    // (drag/orbit/wheel) so the camera keeps working over the display-only plate.
-#ifdef SLIC3R_CAD
-    if (m_design_sketch_tool != nullptr && m_design_sketch_tool->has_display()) {
-        // Except over the sidebar collapse button, which is drawn over the sketch.
-        if (collapse_toolbar().on_mouse(evt, *this)) {
-            if (evt.LeftUp() || evt.MiddleUp() || evt.RightUp())
-                mouse_up_cleanup();
-            m_mouse.set_start_position_3D_as_invalid();
-            return;
-        }
-        if (evt.LeftDown() && m_canvas != nullptr)
-            m_canvas->SetFocus();   // grab keyboard focus so Delete/keys reach this canvas
-        // A Touchpad-style orbit or pan (a plain move with Alt or Shift held) is the camera's,
-        // whatever the tool would make of the move. Only a drag consults the button mappings.
-        const bool camera_move = evt.Moving() && (is_camera_rotate(evt, {}) || is_camera_pan(evt, {}));
-        if (!camera_move && m_design_sketch_tool->on_mouse(evt, *this)) {
-            m_dirty = true;
-            render();   // force an immediate redraw so the sketch overlay updates live
-            return;
-        }
-    }
-#endif
 
 #ifdef __WXMSW__
 	bool on_enter_workaround = false;
@@ -8745,11 +8690,6 @@ bool GLCanvas3D::_is_scene_cacheable() const
     if (!_is_scene_cache_enabled())
         return false;
 
-#ifdef SLIC3R_CAD
-    // The Design tab draws its sketch overlay, ImGui included, inside the scene.
-    if (m_design_sketch_tool != nullptr && m_design_sketch_tool->has_display())
-        return false;
-#endif
 
     // The scene follows the cursor during a drag, under a gizmo that draws at the cursor, and while
     // the cursor is on the layer height bar, where the object shader draws a band at its height.
@@ -9064,15 +9004,8 @@ void GLCanvas3D::_render_bed(const Transform3d& view_matrix, const Transform3d& 
     */
     //bool show_texture = true;
     //BBS set axes mode
-    if (m_design_canvas) {
-        // Design tab: triad at the bed centre = modeling origin (set every frame because
-        // set_shape/set_axes_mode otherwise reset it to the bed corner).
-        const Vec2d bc = m_bed.build_volume().bed_center();
-        m_bed.set_axes_origin(Vec3d(bc.x(), bc.y(), 0.0));
-    } else {
-        // With the other plates hidden, the axes go to the current plate as in Preview.
-        m_bed.set_axes_mode(m_main_toolbar.is_enabled() && !_hides_inactive_plates());
-    }
+    // With the other plates hidden, the axes go to the current plate as in Preview.
+    m_bed.set_axes_mode(m_main_toolbar.is_enabled() && !_hides_inactive_plates());
     m_bed.render(*this, view_matrix, projection_matrix, bottom, scale_factor, show_axes);
 }
 
@@ -9156,7 +9089,7 @@ void GLCanvas3D::_render_below_plate_volumes()
 
 bool GLCanvas3D::_hides_inactive_plates() const
 {
-    return m_canvas_type == ECanvasType::CanvasView3D && !m_design_canvas && wxGetApp().focus_mode();
+    return m_canvas_type == ECanvasType::CanvasView3D && wxGetApp().focus_mode();
 }
 
 bool GLCanvas3D::_update_inactive_plates_visibility()
@@ -9223,122 +9156,13 @@ bool GLCanvas3D::_update_inactive_plates_visibility()
 void GLCanvas3D::_render_platelist(const Transform3d& view_matrix, const Transform3d& projection_matrix, bool bottom, bool only_current, bool only_body, int hover_id, bool render_cali, bool show_grid)
 {
     PartPlateList& plate_list = wxGetApp().plater()->get_partplate_list();
-    // Design tab: its bed stays at the printer bed's home whichever plate is current, so the
-    // current plate's exclude areas are moved from that plate onto it.
-    PartPlate* curr_plate = plate_list.get_curr_plate();
-    const Transform3d plate_view_matrix = m_design_canvas && curr_plate != nullptr ?
-        Transform3d(view_matrix * Geometry::translation_transform(-curr_plate->get_origin())) : view_matrix;
-    plate_list.render(plate_view_matrix, projection_matrix, bottom, only_current, only_body, hover_id, render_cali, show_grid, !m_plate_chrome_enabled, _hides_inactive_plates());
+    plate_list.render(view_matrix, projection_matrix, bottom, only_current, only_body, hover_id, render_cali, show_grid, !m_plate_chrome_enabled, _hides_inactive_plates());
 }
 
 BoundingBoxf3 GLCanvas3D::_current_plate_box() const
 {
-    // Design tab: its own bed stands in for the current plate (see _render_platelist).
-    const BuildVolume& build_volume = m_bed.build_volume();
-    if (m_design_canvas && build_volume.valid()) {
-        // Flat at z = 0 like the plate's own box. Merged, as PartPlate builds it: the min/max
-        // constructor leaves a flat box undefined.
-        const BoundingBoxf bb = build_volume.bounding_volume2d();
-        BoundingBoxf3      box;
-        box.merge(Vec3d(bb.min.x(), bb.min.y(), 0.));
-        box.merge(Vec3d(bb.max.x(), bb.max.y(), 0.));
-        return box;
-    }
     PartPlate* curr_plate = wxGetApp().plater()->get_partplate_list().get_curr_plate();
     return curr_plate != nullptr ? curr_plate->get_bounding_box() : BoundingBoxf3();
-}
-
-// Design tab: CAD grid on the bed plane, drawn in place of the plate's corner-origin grid.
-// Generated from the bed centre (= modeling origin) so a grid line passes exactly through the
-// triad in both axes. Minor lines every 10 mm, major every 50 mm; the two GLModels are built
-// once and rebuilt only when the bed shape changes, not per frame.
-void GLCanvas3D::_render_cad_grid(const Transform3d& view_matrix, const Transform3d& projection_matrix)
-{
-    const BuildVolume& build_volume = m_bed.build_volume();
-    if (!build_volume.valid())
-        return;
-
-    const Vec2d        center = build_volume.bed_center();
-    const BoundingBoxf bb     = build_volume.bounding_volume2d();
-    if (!m_cad_grid_valid || m_cad_grid_center != center || m_cad_grid_bb != bb) {
-        m_cad_grid_center = center;
-        m_cad_grid_bb     = bb;
-        m_cad_grid_valid  = true;
-
-        // Same z as PartPlate::GROUND_Z_GRIDLINE (-0.26f): just below the bed fill (GROUND_Z =
-        // -0.03f, which is drawn with the depth mask disabled) and above the physical bed model
-        // (offset z = -0.41), so the grid never z-fights the bed quad. Chosen by construction,
-        // not by magic number: it is the exact z the plate grid already uses on the shared bed.
-        const float z = -0.26f;
-
-        auto build_grid = [&z, &center, &bb](double step, GLModel& model) {
-            std::vector<std::pair<Vec2d, Vec2d>> segs;
-            // Constant-x (vertical on screen) lines, both directions from the centre so the
-            // centre column itself is always present. Clipped to the bed bounding box so nothing
-            // spills past the bed quad.
-            for (double x = center.x(); x >= bb.min.x(); x -= step)
-                segs.emplace_back(Vec2d(x, bb.min.y()), Vec2d(x, bb.max.y()));
-            for (double x = center.x() + step; x <= bb.max.x(); x += step)
-                segs.emplace_back(Vec2d(x, bb.min.y()), Vec2d(x, bb.max.y()));
-            // Constant-y (horizontal on screen) lines, same centre-first convention.
-            for (double y = center.y(); y >= bb.min.y(); y -= step)
-                segs.emplace_back(Vec2d(bb.min.x(), y), Vec2d(bb.max.x(), y));
-            for (double y = center.y() + step; y <= bb.max.y(); y += step)
-                segs.emplace_back(Vec2d(bb.min.x(), y), Vec2d(bb.max.x(), y));
-
-            GLModel::Geometry data;
-            data.format = { GLModel::Geometry::EPrimitiveType::Lines, GLModel::Geometry::EVertexLayout::P3 };
-            data.reserve_vertices(2 * segs.size());
-            data.reserve_indices(2 * segs.size());
-            for (const auto& s : segs) {
-                data.add_vertex(Vec3f(float(s.first.x()), float(s.first.y()), z));
-                data.add_vertex(Vec3f(float(s.second.x()), float(s.second.y()), z));
-                const unsigned int vc = static_cast<unsigned int>(data.vertices_count());
-                data.add_line(vc - 2, vc - 1);
-            }
-            model.init_from(std::move(data));
-        };
-
-        m_cad_grid_minor.reset();
-        m_cad_grid_major.reset();
-        build_grid(10.0, m_cad_grid_minor);
-        build_grid(50.0, m_cad_grid_major);
-    }
-
-    if (!m_cad_grid_minor.is_initialized() || !m_cad_grid_major.is_initialized())
-        return;
-
-    GLShaderProgram* shader = wxGetApp().get_shader("flat");
-    if (shader == nullptr)
-        return;
-
-    shader->start_using();
-    glsafe(::glEnable(GL_BLEND));
-    glsafe(::glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
-    shader->set_uniform("view_model_matrix", view_matrix);
-    shader->set_uniform("projection_matrix", projection_matrix);
-
-    // White every 5 cm, grey every 1 cm — the SAME in both themes, deliberately. There is no
-    // "white bed" to vanish against: the plate is dark grey either way, DEFAULT_MODEL_COLOR
-    // {0.326,0.337,0.337} on light and DEFAULT_MODEL_COLOR_DARK {0.255,0.255,0.283} on dark
-    // (3DBed.cpp:185-186), a difference of 0.07. A per-theme palette here would be a branch
-    // that buys nothing and one more thing to keep in step.
-    //
-    // For contrast with what this replaces: the plate's own grid uses LINE_TOP_DARK_COLOR, a
-    // 0.43 grey, for BOTH its thin and its bold family — which is most of why the stock grid
-    // reads as a flat mesh with no scale to it.
-    const ColorRGBA minor_color(0.40f, 0.40f, 0.42f, 1.0f);
-    const ColorRGBA major_color(0.90f, 0.90f, 0.90f, 1.0f);
-
-    glsafe(::glLineWidth(1.0f));
-    m_cad_grid_minor.set_color(minor_color);
-    m_cad_grid_minor.render();
-
-    glsafe(::glLineWidth(2.0f));
-    m_cad_grid_major.set_color(major_color);
-    m_cad_grid_major.render();
-
-    glsafe(::glDisable(GL_BLEND));
 }
 
 void GLCanvas3D::_render_shadows(const Transform3d& view_matrix, const Transform3d& projection_matrix)
@@ -10176,7 +10000,7 @@ void GLCanvas3D::_check_and_update_toolbar_icon_scale()
     collapse_toolbar.set_enabled(collapse_side() != CollapseSide::None);
 
     // Don't update a toolbar scale, when we are on a Preview. Asked of this canvas, not of the
-    // plater: the Design tab's canvas is on screen while the plater's current view may be Preview.
+    // plater, whose current view may differ from the canvas on screen.
     if (m_canvas_type == CanvasPreview) {
         IMSlider   *m_layers_slider = get_gcode_viewer().get_layers_slider();
         IMSlider   *m_moves_slider  = get_gcode_viewer().get_moves_slider();
@@ -11258,15 +11082,6 @@ void GLCanvas3D::_render_canvas_toolbar()
         ImTextureID z_hover_id  = m_gizmos.get_icon_texture_id(m_is_dark ? GLGizmosManager::MENU_ICON_NAME::IC_CANVAS_ZOOM_DARK_HOVER : GLGizmosManager::MENU_ICON_NAME::IC_CANVAS_ZOOM_HOVER);
 
         if (ImGui::ImageButton3(z_normal_id, z_hover_id, btn_size)) {
-#ifdef SLIC3R_CAD
-            // The Design tab selects and sketches outside the canvas's selection and volumes, so
-            // it names what to frame. Framed along the current view, which is often square to a
-            // sketch plane; an empty tab falls through to the bed.
-            const BoundingBoxf3 design_box = m_design_sketch_tool != nullptr ? m_design_sketch_tool->fit_box(m_volumes) : BoundingBoxf3();
-            if (design_box.defined)
-                _zoom_to_box(design_box);
-            else
-#endif
             {
                 select_view("plate");
                 if (m_selection.is_empty()) {
@@ -11403,7 +11218,7 @@ void GLCanvas3D::_render_canvas_toolbar()
         );
 
         create_menu_item( _utf8(L("Focus mode")),
-            m_canvas_type == ECanvasType::CanvasView3D && !m_design_canvas, // work only on prepare
+            m_canvas_type == ECanvasType::CanvasView3D, // work only on prepare
             wxGetApp().focus_mode(),
             [this]{
                 wxGetApp().toggle_focus_mode();
@@ -11422,7 +11237,7 @@ void GLCanvas3D::_render_canvas_toolbar()
         );
 
         create_menu_item( _utf8(L("Center of mass")),
-            m_canvas_type != ECanvasType::CanvasAssembleView && !m_design_canvas, // work on prepare and preview
+            m_canvas_type != ECanvasType::CanvasAssembleView, // work on prepare and preview
             wxGetApp().show_center_of_mass(),
             [this]{wxGetApp().toggle_show_center_of_mass(); m_dirty = true;}
         );
