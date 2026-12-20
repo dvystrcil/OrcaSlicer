@@ -26,6 +26,7 @@ add_executable(${_TEST_NAME}_tests
     test_staged_build.cpp
     test_network_versions.cpp
     test_orca_cloud_agent.cpp
+    test_cloud_server_url.cpp
     test_action_source.cpp
     test_option_state_registry.cpp
     test_plugin_host_api.cpp
