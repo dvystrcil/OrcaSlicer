@@ -855,28 +855,6 @@ set(SLIC3R_GUI_SOURCES
     Utils/wxInspectorPlugins/Registration.hpp
 )
 
-# Design/CAD tab: parametric sketch UI, its gizmos, and the MCP control socket.
-# All of it sits behind SLIC3R_CAD and links the CAD kernel in libslic3r.
-if (SLIC3R_CAD)
-    list(APPEND SLIC3R_GUI_SOURCES
-        GUI/CAD/DesignPanel.cpp
-        GUI/CAD/DesignPanel.hpp
-        GUI/CAD/DesignRowList.cpp
-        GUI/CAD/DesignRowList.hpp
-        GUI/CAD/DesignTextDialog.cpp
-        GUI/CAD/DesignTextDialog.hpp
-        GUI/CAD/DesignCanvas.cpp
-        GUI/CAD/DesignCanvas.hpp
-        GUI/CAD/DesignSketchTool.cpp
-        GUI/CAD/DesignSketchTool.hpp
-        GUI/CAD/DesignOffer.hpp
-        GUI/CAD/DesignInteraction.hpp
-        GUI/CAD/SketchInlineEditor.cpp
-        GUI/CAD/SketchInlineEditor.hpp
-        GUI/CAD/McpControl.cpp
-        GUI/CAD/McpControl.hpp
-    )
-endif ()
 
 add_subdirectory(GUI/DeviceCore)
 add_subdirectory(GUI/DeviceTab)

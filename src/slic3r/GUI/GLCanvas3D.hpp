@@ -97,9 +97,6 @@ namespace GUI {
 
 class Bed3D;
 class PartPlateList;
-#ifdef SLIC3R_CAD
-class DesignSketchTool;   // Design tab: interactive 2D sketch tool
-#endif
 struct KeyChord;
 
 #if ENABLE_RETINA_GL
@@ -678,30 +675,12 @@ private:
     GLToolbar*                    m_collapse_toolbar{nullptr};
     std::function<CollapseSide()> m_collapse_side;
     bool m_plate_chrome_enabled{true};
-    // This canvas is the Design tab's. Its bed stays at the printer bed's home whichever plate is
-    // current, with the world-axis triad and a CAD grid at the bed centre (= modeling origin) in
-    // place of the corner triad and the plate grid, and the plate data it reads (exclude areas,
-    // the current plate's box) moved onto that bed. Default false leaves the editor tabs untouched.
-    bool m_design_canvas{false};
     // Design tab: draw the printer bed and its plate grid at all. Default true, so the
     // main editor is untouched; the Design tab lets the user hide it to model without a bed.
     bool m_show_bed{true};
     // Design tab: draw the outline where a volume crosses the bed. GLVolume::SinkingContours slices
     // the plater model's mesh by the volume's ids, so a canvas over its own Model must turn it off.
     bool m_sinking_contours_enabled{true};
-    // Design tab: CAD grid drawn on the bed plane in place of the plate's corner-origin grid.
-    // Two GLModels (10 mm minor / 50 mm major) generated from the bed centre so a line passes
-    // exactly through the modeling origin; built once and rebuilt only when the bed shape changes.
-    GLModel m_cad_grid_minor;
-    GLModel m_cad_grid_major;
-    // Geometry the CAD grid models were last built from, so they are rebuilt on bed-shape change
-    // rather than every frame.
-    BoundingBoxf m_cad_grid_bb;
-    Vec2d        m_cad_grid_center;
-    bool         m_cad_grid_valid{false};
-#ifdef SLIC3R_CAD
-    DesignSketchTool* m_design_sketch_tool{nullptr};
-#endif
 
     //BBS: add canvas type for assemble view usage
     ECanvasType m_canvas_type;
@@ -1112,16 +1091,9 @@ public:
     // initialized, which loads the toolbar's background.
     void set_collapse_toolbar(GLToolbar* toolbar, std::function<CollapseSide()> side);
     void enable_plate_chrome(bool enable);
-    void set_design_canvas(bool b) { m_design_canvas = b; }
     void set_show_bed(bool b) { m_show_bed = b; }
     bool get_show_bed() const { return m_show_bed; }
     void enable_sinking_contours(bool enable) { m_sinking_contours_enabled = enable; }
-#ifdef SLIC3R_CAD
-    void set_design_sketch_tool(DesignSketchTool* tool) { m_design_sketch_tool = tool; }
-    DesignSketchTool* get_design_sketch_tool() const { return m_design_sketch_tool; }
-    // The Design tab frames what it selects itself (DesignCanvas::zoom_to_box), as the Fit button does.
-    void zoom_to_box(const BoundingBoxf3& box) { _zoom_to_box(box); }
-#endif
     void enable_dynamic_background(bool enable) { m_dynamic_background_enabled = enable; }
     void enable_labels(bool enable) { m_labels.enable(enable); }
     void enable_slope(bool enable) { m_slope.enable(enable); }
@@ -1542,12 +1514,8 @@ private:
     bool _hides_inactive_plates() const;
     // Returns whether what the scene shows changed.
     bool _update_inactive_plates_visibility();
-    // The current plate's box (XY, at z = 0); in the Design tab, its own bed's.
+    // The current plate's box (XY, at z = 0).
     BoundingBoxf3 _current_plate_box() const;
-    // Design tab: draw the CAD grid (minor 10 mm + major 50 mm) in place of the plate's
-    // corner-origin grid, centred on the modeling origin. Rebuilds its GLModels lazily, only
-    // when the bed shape changed.
-    void _render_cad_grid(const Transform3d& view_matrix, const Transform3d& projection_matrix);
     //BBS: add outline drawing logic
     void _render_objects(GLVolumeCollection::ERenderType type, bool with_outline = true);
     // IMEX ghost volumes owned by PartPlate, drawn through the shader the caller bound:
