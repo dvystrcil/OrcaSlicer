@@ -667,6 +667,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/Widgets/TempInput.hpp
     GUI/Widgets/TextInput.cpp
     GUI/Widgets/TextInput.hpp
+    GUI/Widgets/ThemeJson.cpp
+    GUI/Widgets/ThemeJson.hpp
     GUI/Widgets/WebViewHostDialog.cpp
     GUI/Widgets/WebViewHostDialog.hpp
     GUI/Widgets/WebView.cpp
