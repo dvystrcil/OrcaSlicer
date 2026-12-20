@@ -1846,6 +1846,8 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "support_interface_flow_ratio"
             || opt_key == "brim_flow_ratio"
             || opt_key == "filament_flow_ratio"
+            || opt_key == "filament_outer_wall_max_speed"
+            || opt_key == "filament_outer_wall_max_acceleration"
             || opt_key == "scarf_joint_flow_ratio"
             || opt_key == "wipe_inward"
             || opt_key == "wipe_inward_distance"

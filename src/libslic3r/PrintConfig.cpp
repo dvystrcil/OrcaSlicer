@@ -134,7 +134,9 @@ bool is_filament_extruder_override_key(const std::string &opt_key)
            opt_key == "filament_ironing_flow" ||
            opt_key == "filament_ironing_spacing" ||
            opt_key == "filament_ironing_inset" ||
-           opt_key == "filament_ironing_speed";
+           opt_key == "filament_ironing_speed" ||
+           opt_key == "filament_outer_wall_max_speed" ||
+           opt_key == "filament_outer_wall_max_acceleration";
 }
 
 size_t get_extruder_index(const GCodeConfig& config, unsigned int filament_id)
@@ -4230,6 +4232,29 @@ void PrintConfigDef::init_fff_params()
     def->tooltip = L("Filament-specific override for ironing speed. This allows you to customize the print speed "
                      "of ironing lines for each filament type.");
     def->sidetext = L("mm/s");	// millimeters per second, CIS languages need translation
+    def->min = 1;
+    def->mode = comAdvanced;
+    def->nullable = true;
+    def->set_default_value(new ConfigOptionFloatsNullable{ ConfigOptionFloatsNullable::nil_value() });
+
+    def = this->add("filament_outer_wall_max_speed", coFloats);
+    def->label = L("Max outer wall speed");
+    def->category = L("Speed");
+    def->tooltip = L("Filament-specific upper limit for the outer wall speed. The outer wall prints at the lower of this "
+                     "value and the process speed, so it can only slow the outer wall down. It also limits small perimeters "
+                     "and overhang speeds on the outer wall. The cooling slowdown can still lower it further.");
+    def->sidetext = L("mm/s");	// millimeters per second, CIS languages need translation
+    def->min = 1;
+    def->mode = comAdvanced;
+    def->nullable = true;
+    def->set_default_value(new ConfigOptionFloatsNullable{ ConfigOptionFloatsNullable::nil_value() });
+
+    def = this->add("filament_outer_wall_max_acceleration", coFloats);
+    def->label = L("Max outer wall acceleration");
+    def->category = L("Speed");
+    def->tooltip = L("Filament-specific upper limit for the outer wall acceleration. The outer wall uses the lower of this "
+                     "value and the process acceleration, so it can only lower the acceleration.");
+    def->sidetext = L(u8"mm/s²");	// millimeters per second per second, CIS languages need translation
     def->min = 1;
     def->mode = comAdvanced;
     def->nullable = true;
@@ -10199,6 +10224,8 @@ std::set<std::string> filament_options_with_variant = {
     "filament_ironing_spacing",
     "filament_ironing_inset",
     "filament_ironing_speed",
+    "filament_outer_wall_max_speed",
+    "filament_outer_wall_max_acceleration",
     // Orca: pressure advance
     "enable_pressure_advance",
     "pressure_advance",
