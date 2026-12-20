@@ -799,6 +799,8 @@ set(SLIC3R_GUI_SOURCES
     Utils/ICloudServiceAgent.hpp
     Utils/IPrinterAgent.hpp
     Utils/ICameraSignalingChannel.hpp
+    Utils/CloudServerUrl.cpp
+    Utils/CloudServerUrl.hpp
     Utils/OrcaCloudServiceAgent.cpp
     Utils/OrcaCloudServiceAgent.hpp
     Utils/OrcaPrinterAgent.cpp
