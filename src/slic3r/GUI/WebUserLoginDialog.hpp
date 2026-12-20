@@ -35,6 +35,8 @@
 
 #include "slic3r/Utils/ICloudServiceAgent.hpp"
 
+class TextInput;
+
 namespace Slic3r { namespace GUI {
 
 class ZUserLogin : public wxDialog
@@ -93,6 +95,12 @@ private:
 
     std::shared_ptr<ICloudServiceAgent> m_cloud_agent;
     int ensure_loopback_port();
+
+    // Server row: lets the user point the Orca cloud agent at a self-hosted server.
+    ::TextInput* m_server_input { nullptr };
+    void add_server_row(wxSizer* sizer);
+    void use_server(bool reset);
+    void reload_login_page();
 
     DECLARE_EVENT_TABLE()
 };
