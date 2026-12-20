@@ -4734,8 +4734,10 @@ void TabFilament::update_filament_overrides_page(const DynamicPrintConfig* print
         { "Ironing",    { "filament_ironing_flow", "filament_ironing_spacing", "filament_ironing_inset", "filament_ironing_speed" } },
         { "Outer wall", { "filament_outer_wall_max_speed", "filament_outer_wall_max_acceleration" } },
     };
-    for (const auto &[group_title, group_opt_keys] : process_override_groups)
+    for (const auto &group : process_override_groups)
     {
+        const std::string              &group_title    = group.first;
+        const std::vector<std::string> &group_opt_keys = group.second;
         const auto og_it = std::find_if(page->m_optgroups.begin(), page->m_optgroups.end(), [&group_title](const ConfigOptionsGroupShp og) { return og->title == group_title; });
         if (og_it == page->m_optgroups.end())
             continue;
