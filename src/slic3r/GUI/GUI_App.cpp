@@ -2789,7 +2789,10 @@ void GUI_App::init_app_config()
             set_data_dir(app_data_dir_path.string());
         }
         else{
-            std::string data_dir = wxStandardPaths::Get().GetUserDataDir().ToUTF8().data();
+            // Orca QFS: GetUserDataDir() is <per-user application data>/SLIC3R_APP_KEY, the folder of a stock
+            // OrcaSlicer. Keep its parent and use the QFS folder name instead.
+            const boost::filesystem::path wx_user_data_dir(wxStandardPaths::Get().GetUserDataDir().ToUTF8().data());
+            std::string data_dir = qfs_data_dir_in(wx_user_data_dir.parent_path().string());
             //BBS create folder if not exists
             boost::filesystem::path data_dir_path(data_dir);
             set_data_dir(data_dir);
@@ -3311,7 +3314,7 @@ bool GUI_App::on_init_inner()
         wxString::Format(_L("Resources path does not exist or is not a directory: %s"), resources_dir));
 
 #ifdef __linux__
-    if (! check_old_linux_datadir(GetAppName())) {
+    if (! check_old_linux_datadir(QFS_DATA_DIR_NAME)) {
         std::cerr << "Quitting, user chose to move their data to new location." << std::endl;
         return false;
     }
