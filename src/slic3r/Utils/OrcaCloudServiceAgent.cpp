@@ -2708,6 +2708,13 @@ void OrcaCloudServiceAgent::compute_fallback_path()
 {
     if (!secret_fallback_path.empty())
         return;
+    // Orca QFS: GetUserDataDir() below is the folder of a stock OrcaSlicer. Use the data dir when it is set.
+    if (!Slic3r::data_dir().empty()) {
+        wxFileName in_data_dir(wxString::FromUTF8(Slic3r::data_dir().c_str()), secret_constants::USER_SECRET_FILENAME);
+        in_data_dir.MakeAbsolute();
+        secret_fallback_path = in_data_dir.GetFullPath().ToStdString();
+        return;
+    }
     // wxStandardPaths::GetUserDataDir() resolves the app data directory via
     // wxAppConsoleBase::GetAppName(), which dereferences wxTheApp. In headless
     // contexts (CLI, unit tests) there is no wxApp, so guard the call to avoid a

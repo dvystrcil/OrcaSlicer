@@ -587,6 +587,15 @@ TEST_CASE("xdg_config_dir follows XDG_CONFIG_HOME and falls back to ~/.config", 
 TEST_CASE("default_data_dir is the XDG config dir without a portable data_dir folder", "[utils]") {
     ScopedEnvVar xdg("XDG_CONFIG_HOME", "/tmp/xdg-test");
     // A data_dir folder next to the test binary would make it a portable install; none is expected.
-    CHECK(Slic3r::default_data_dir() == "/tmp/xdg-test/" SLIC3R_APP_KEY);
+    CHECK(Slic3r::default_data_dir() == "/tmp/xdg-test/QualityFirstSlicer");
 }
 #endif
+
+TEST_CASE("The default data dir is a QualityFirstSlicer folder, apart from stock OrcaSlicer", "[utils]") {
+    // The base is the per-user application data folder: %APPDATA%, ~/Library/Application Support or ~/.config.
+    const boost::filesystem::path base("user-data-base");
+    const boost::filesystem::path dir(Slic3r::qfs_data_dir_in(base.string()));
+    CHECK(dir == base / "QualityFirstSlicer");
+    // SLIC3R_APP_KEY still names the translation catalog and OrcaSlicer.conf, but not the folder.
+    CHECK(dir.filename().string() != SLIC3R_APP_KEY);
+}
