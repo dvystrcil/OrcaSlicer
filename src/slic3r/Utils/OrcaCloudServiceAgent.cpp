@@ -122,7 +122,6 @@ constexpr const char* CONFIG_ORCA_AUTH_URL  = CLOUD_SERVER_AUTH_URL_KEY;
 constexpr const char* CONFIG_ORCA_CLOUD_URL = CLOUD_SERVER_CLOUD_URL_KEY;
 constexpr const char* CONFIG_ORCA_PUB_KEY   = "orca_pub_key";
 
-constexpr const char* SECRET_STORE_SERVICE = "OrcaSlicer/Auth";
 constexpr const char* SECRET_STORE_USER    = "orca_refresh_token";
 constexpr std::chrono::seconds TOKEN_REFRESH_SKEW{900}; // 15 minutes
 
@@ -1764,7 +1763,7 @@ void OrcaCloudServiceAgent::persist_user_secret(const std::string& secret)
         wxSecretStore store = wxSecretStore::GetDefault();
         if (store.IsOk()) {
             wxSecretValue secret_value(wxString::FromUTF8(secret.c_str()));
-            if (store.Save(SECRET_STORE_SERVICE, SECRET_STORE_USER, secret_value)) {
+            if (store.Save(secret_constants::SECRET_STORE_SERVICE, SECRET_STORE_USER, secret_value)) {
                 stored = true;
             } else {
                 BOOST_LOG_TRIVIAL(warning) << "OrcaCloudServiceAgent: System Keychain save failed";
@@ -1831,7 +1830,7 @@ bool OrcaCloudServiceAgent::load_user_secret(std::string& out_secret)
         if (store.IsOk()) {
             wxString username;
             wxSecretValue secret;
-            if (store.Load(SECRET_STORE_SERVICE, username, secret) && secret.IsOk()) {
+            if (store.Load(secret_constants::SECRET_STORE_SERVICE, username, secret) && secret.IsOk()) {
                 out_secret.assign(static_cast<const char*>(secret.GetData()), secret.GetSize());
                 if (!out_secret.empty()) {
                     secret_stored = true;
@@ -1856,7 +1855,7 @@ void OrcaCloudServiceAgent::clear_user_secret(bool all_backends)
     if (all_backends || !m_use_encrypted_token_file) {
         wxSecretStore store = wxSecretStore::GetDefault();
         if (store.IsOk()) {
-            store.Delete(SECRET_STORE_SERVICE);
+            store.Delete(secret_constants::SECRET_STORE_SERVICE);
         }
     }
 

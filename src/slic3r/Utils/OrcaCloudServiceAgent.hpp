@@ -8,6 +8,7 @@
 #include "bambu_networking.hpp"
 #include <cstdlib>
 #include "libslic3r/ProjectTask.hpp"
+#include "libslic3r/Utils.hpp" // QFS_DATA_DIR_NAME
 #include <string>
 #include <map>
 #include <mutex>
@@ -68,6 +69,10 @@ namespace secret_constants {
     // additionally covers the ".tmp" staging file the token is written to before its atomic
     // rename, so plugins can read neither.
     constexpr const char* USER_SECRET_FILENAME = "orca_refresh_token.sec";
+    // The OS keychain service (wxSecretStore) the refresh token is saved under. Orca QFS: apart from
+    // stock OrcaSlicer's "OrcaSlicer/Auth", because OrcaCloud rotates the token on every refresh and a
+    // shared entry would sign the other app out. A stock entry is not migrated: QFS signs in once.
+    constexpr const char* SECRET_STORE_SERVICE = QFS_DATA_DIR_NAME "/Auth";
 } // namespace secret_constants
 
 // ============================================================================
