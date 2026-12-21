@@ -16,7 +16,7 @@ This release is for **Linux x86_64 only**. There are no Windows, macOS or ARM bu
 
 - **Outer-wall speed and acceleration caps per filament.** The filament's "Setting Overrides" page has an "Outer wall" group with two settings: a maximum outer-wall speed and a maximum outer-wall acceleration. The outer wall prints at the lower of the process value and the cap. Both settings are off by default, and when they are off the G-code does not change.
 - **Custom dark-mode colours from a `theme.json` file.** Make the file from a VS Code theme with [theme-guide](https://github.com/dvystrcil/theme-guide) (`bin/vscode-theme-to-orca.py`, or its web page). Put it in the configuration folder (Help → Show Configuration Folder) and restart QFS. The colours show only in dark mode. On Linux, dark mode follows your desktop's GTK theme: there is no "Enable dark Mode" setting in Preferences. The 3D view and icons stay stock.
-- **A Server field in the Login dialog, for a self-hosted cloud.** You can sync presets with your own [orca-config-cloud](https://github.com/dvystrcil/orca-config-cloud) server in place of OrcaCloud:
+- **A Server field in the Login dialog, for a self-hosted cloud.** QFS signs in to OrcaCloud by default. If you run your own [orca-config-cloud](https://github.com/dvystrcil/orca-config-cloud) server, you can sync presets with it in place of OrcaCloud:
   1. Open the Login dialog.
   2. Type your server's URL in the Server field. Use `https://` (`http://` is accepted only for `localhost` or `127.0.0.1`).
   3. Click "Use". QFS reloads the login page from your server.
@@ -26,9 +26,18 @@ This release is for **Linux x86_64 only**. There are no Windows, macOS or ARM bu
 
 ## Configuration folder
 
-<!-- TODO(director): when https://github.com/dvystrcil/OrcaSlicer/issues/19 is in this release, replace this section with the QFS folder name, and remove this comment. -->
-This release uses the **same configuration folder as stock OrcaSlicer**. A separate QFS folder is planned in [#19](https://github.com/dvystrcil/OrcaSlicer/issues/19).
-Presets and settings you change in QFS also change in stock OrcaSlicer. Back up the folder (Help → Show Configuration Folder) before you run QFS for the first time.
+QFS keeps its **own configuration folder**, apart from stock OrcaSlicer, so you can run both on the same computer:
+
+| System | QFS folder | Stock OrcaSlicer folder (not touched) |
+|---|---|---|
+| Linux | `~/.config/QualityFirstSlicer` | `~/.config/OrcaSlicer` |
+| Windows | `%APPDATA%\QualityFirstSlicer` | `%APPDATA%\OrcaSlicer` |
+| macOS | `~/Library/Application Support/QualityFirstSlicer` | `~/Library/Application Support/OrcaSlicer` |
+
+- The first start shows the setup wizard. QFS does not copy your stock presets.
+- To use your presets, sign in to OrcaCloud (the default) and sync them, or export them from stock OrcaSlicer and import them in QFS.
+- QFS keeps its own OrcaCloud sign-in. Signing in or out in QFS does not sign stock OrcaSlicer in or out.
+- `--datadir <folder>` still chooses any other folder.
 
 ## Licence
 
