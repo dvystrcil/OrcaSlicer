@@ -5,6 +5,7 @@ Run from the repo root:  python3 -m unittest discover -s scripts/tests -v
 """
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,8 +31,12 @@ class Fixture:
         write(self.repo / "LICENSE.txt", "AGPL text\n")
         write(self.repo / "scripts" / "appimage_licences" / "allowlist.txt", "# component reason\n")
         write(self.repo / "scripts" / "appimage_licences" / "sources.txt", "# component kind path\n")
+        # Every fixture builds one dep, as deps/CMakeLists.txt requires at least one.
+        write(self.repo / "deps" / "CMakeLists.txt",
+              "include(ExternalProject)\ninclude(Stub/Stub.cmake)\n")
         (self.repo / "deps_src").mkdir(parents=True)
         (self.deps).mkdir(parents=True)
+        write(self.deps / "dep_Stub-prefix" / "src" / "dep_Stub" / "LICENSE")
         (self.appdir / "bin").mkdir(parents=True)
         self.bundled = root / "bundled-libs.txt"
         self.bundled.write_text("")
@@ -89,7 +94,7 @@ class AppImageLicencesTest(unittest.TestCase):
         self.assert_green(self.fx.collect())
         result = self.fx.check()
         self.assert_green(result)
-        self.assertIn("licences: 3 components, 0 missing", result.stdout)
+        self.assertIn("licences: 4 components, 0 missing", result.stdout)
 
     def test_check_fails_when_a_dep_has_no_licence(self):
         self.fx.dep("Boost", "LICENSE_1_0.txt")
@@ -97,7 +102,7 @@ class AppImageLicencesTest(unittest.TestCase):
         self.assert_green(self.fx.collect())
         result = self.fx.check()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("licences: 3 components, 1 missing", result.stdout)
+        self.assertIn("licences: 4 components, 1 missing", result.stdout)
         self.assertIn("libnoise", result.stdout)
 
     def test_check_fails_when_a_collected_file_is_removed_afterwards(self):
@@ -263,6 +268,53 @@ class AppImageLicencesTest(unittest.TestCase):
         manifest = (self.fx.appdir / "share" / "licenses" / "BUNDLED-LIBRARIES.txt").read_text()
         self.assertIn("resources/tools/uv/uv\tuv", manifest)
         self.assert_green(self.fx.check())
+
+    def require_deps(self, *names: str):
+        text = "".join(f"include({n}/{n}.cmake)\n" for n in names)
+        text += "if (NOT JPEG_FOUND)\n    include(JPEG/JPEG.cmake)\nendif()\n"
+        write(self.fx.repo / "deps" / "CMakeLists.txt", text)
+        shutil.rmtree(self.fx.deps / "dep_Stub-prefix")
+
+    def test_empty_deps_tree_fails_check(self):
+        self.require_deps("Boost", "OCCT")
+        self.fx.dep("Boost", "LICENSE_1_0.txt")
+        self.fx.dep("OCCT", "LICENSE_LGPL_21.txt")
+        self.assert_green(self.fx.collect())
+        for d in self.fx.deps.iterdir():
+            shutil.rmtree(d)
+        result = self.fx.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Boost", result.stderr)
+        self.assertIn("OCCT", result.stderr)
+
+    def test_empty_deps_tree_fails_collect(self):
+        self.require_deps("Boost", "OCCT")
+        result = self.fx.collect()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("OCCT", result.stderr)
+
+    def test_deps_tree_missing_one_required_dep_fails_check(self):
+        self.require_deps("Boost", "OCCT")
+        self.fx.dep("Boost", "LICENSE_1_0.txt")
+        self.fx.dep("OCCT", "LICENSE_LGPL_21.txt")
+        self.assert_green(self.fx.collect())
+        self.assert_green(self.fx.check())
+        shutil.rmtree(self.fx.deps / "dep_OCCT-prefix")
+        result = self.fx.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("OCCT", result.stderr)
+
+    def test_conditional_deps_are_not_required(self):
+        self.require_deps("Boost")
+        self.fx.dep("Boost", "LICENSE_1_0.txt")
+        self.assert_green(self.fx.collect())
+        self.assert_green(self.fx.check())
+
+    def test_repo_naming_no_deps_is_an_error(self):
+        write(self.fx.repo / "deps" / "CMakeLists.txt", "include(ExternalProject)\n")
+        result = self.fx.collect()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("deps/CMakeLists.txt", result.stderr)
 
     def test_check_without_deps_build_tree_is_an_error(self):
         self.assert_green(self.fx.collect())

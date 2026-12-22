@@ -20,6 +20,7 @@ collected, so a component the collector skipped shows up as missing.
 import argparse
 import fnmatch
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -67,6 +68,27 @@ def dep_names(deps_build: Path):
     for p in sorted(deps_build.glob("dep_*-prefix")):
         if p.is_dir():
             yield p.name[len("dep_"):-len("-prefix")]
+
+
+def required_deps(repo: Path):
+    """Deps that deps/CMakeLists.txt includes unconditionally (at column 0)."""
+    cmake = repo / "deps" / "CMakeLists.txt"
+    names = re.findall(r"^include\((\w+)/\1\.cmake\)", cmake.read_text(), re.MULTILINE)
+    if not names:
+        fail(f"{cmake} names no dependency; cannot tell which deps the build makes")
+    return names
+
+
+def checked_dep_names(repo: Path, deps_build: Path):
+    """The deps built in deps_build; fails if one deps/CMakeLists.txt always builds is absent,
+    so a wrong or empty deps tree cannot pass as a build with nothing to license."""
+    if not deps_build.is_dir():
+        fail(f"deps build tree not found: {deps_build}")
+    built = list(dep_names(deps_build))
+    absent = [n for n in required_deps(repo) if n not in built]
+    if absent:
+        fail(f"deps build tree {deps_build} lacks dep_<name>-prefix for: {' '.join(absent)}")
+    return built
 
 
 def dep_source(deps_build: Path, name: str) -> Path:
@@ -155,9 +177,8 @@ def collect(args):
     (out / QFS).mkdir(exist_ok=True)
     shutil.copyfile(repo / "LICENSE.txt", out / QFS / "LICENSE.txt")
 
-    if deps_build.is_dir():
-        for name in dep_names(deps_build):
-            copy_licences_from_root(dep_source(deps_build, name), out / name)
+    for name in checked_dep_names(repo, deps_build):
+        copy_licences_from_root(dep_source(deps_build, name), out / name)
     for name in vendored_names(repo):
         copy_licences_from_root(repo / "deps_src" / name, out / "deps_src" / name)
 
@@ -256,7 +277,7 @@ def check_appdir(appdir: Path, repo: Path, deps_build: Path) -> int:
 
     lic = appdir / LICENSES
     expected = {QFS: "the QFS licence"}
-    for name in dep_names(deps_build):
+    for name in checked_dep_names(repo, deps_build):
         expected[name] = "built by deps/"
     for name in vendored_names(repo):
         expected[f"deps_src/{name}"] = "vendored in deps_src/"
