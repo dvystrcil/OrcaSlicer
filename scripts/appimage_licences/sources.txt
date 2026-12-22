@@ -5,37 +5,30 @@
 #   so      bundled shared libraries built by deps/ whose file name matches the glob
 #           belong to <component>
 #   path    bundled ELF files whose path in the AppDir matches the glob belong to <component>
-# Paths start with @deps/ (the deps build tree) or @repo/ (the repo root).
+# Paths start with @licences/ (share/licenses of the deps install tree), @deps/ (the deps
+# build tree) or @repo/ (the repo root).
 
-# OCCT 7.6.1 compiles in third-party code whose notices must go with the binary:
-# delabella (MIT, TKMesh) and David M. Gay's strtod (Lucent notice, TKernel).
-OCCT notice @deps/dep_OCCT-prefix/src/dep_OCCT/src/BRepMesh/delabella.cpp
-OCCT notice @deps/dep_OCCT-prefix/src/dep_OCCT/src/Standard/Standard_Strtod.cxx
+# deps/ licence texts, OCCT's delabella and Gay/Lucent notices, wxWidgets' docs/ and
+# libnoise's header notice are installed by the deps build (deps/CMakeLists.txt,
+# deps/licence_texts.cmake). The lines here add texts a dep refers to but lacks.
 
-# wxWidgets keeps its licences in docs/.
-wxWidgets file @deps/dep_wxWidgets-prefix/src/dep_wxWidgets/docs/licence.txt
-wxWidgets file @deps/dep_wxWidgets-prefix/src/dep_wxWidgets/docs/lgpl.txt
-wxWidgets file @deps/dep_wxWidgets-prefix/src/dep_wxWidgets/docs/gpl.txt
 # wxInspector's README: "wxWindows License (same as wxWidgets)".
-wxInspector file @deps/dep_wxInspector-prefix/src/dep_wxInspector/README.md
-wxInspector file @deps/dep_wxWidgets-prefix/src/dep_wxWidgets/docs/licence.txt
-wxInspector file @deps/dep_wxWidgets-prefix/src/dep_wxWidgets/docs/lgpl.txt
-
-# libnoise (LGPL-2.1+): the archive has no licence file; its headers carry the notice.
-libnoise notice @deps/dep_libnoise-prefix/src/dep_libnoise/src/basictypes.h
-libnoise file @deps/dep_FFMPEG-prefix/src/dep_FFMPEG/COPYING.LGPLv2.1
+wxInspector file @licences/wxWidgets/licence.txt
+wxInspector file @licences/wxWidgets/lgpl.txt
+# libnoise (LGPL-2.1+): the archive has no licence file.
+libnoise file @licences/FFMPEG/COPYING.LGPLv2.1
 
 # Vendored components whose licence is in a source header.
 deps_src/admesh notice @repo/deps_src/admesh/stl.h
-deps_src/admesh file @deps/dep_FFMPEG-prefix/src/dep_FFMPEG/COPYING.GPLv2
+deps_src/admesh file @licences/FFMPEG/COPYING.GPLv2
 deps_src/ankerl notice @repo/deps_src/ankerl/unordered_dense.h
 deps_src/clipper2 notice @repo/deps_src/clipper2/Clipper2Lib/include/clipper2/clipper.h
-deps_src/clipper2 file @deps/dep_Boost-prefix/src/dep_Boost/LICENSE_1_0.txt
+deps_src/clipper2 file @licences/Boost/LICENSE_1_0.txt
 deps_src/fast_float notice @repo/deps_src/fast_float/fast_float.h
 deps_src/glu-libtess notice @repo/deps_src/glu-libtess/src/tess.c
 deps_src/hidapi notice @repo/deps_src/hidapi/include/hidapi.h
 deps_src/libigl notice @repo/deps_src/libigl/igl/igl_inline.h
-deps_src/libigl file @deps/dep_Eigen-prefix/src/dep_Eigen/COPYING.MPL2
+deps_src/libigl file @licences/Eigen/COPYING.MPL2
 deps_src/nanosvg notice @repo/deps_src/nanosvg/nanosvg.h
 deps_src/nlohmann notice @repo/deps_src/nlohmann/json.hpp
 deps_src/qoi notice @repo/deps_src/qoi/qoi.h

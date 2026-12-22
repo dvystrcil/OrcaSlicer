@@ -12,7 +12,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-TOOL = Path(__file__).resolve().parent.parent / "appimage_licences.py"
+REPO = Path(__file__).resolve().parent.parent.parent
+TOOL = REPO / "scripts" / "appimage_licences.py"
+# The step every deps/ ExternalProject runs after it installs (deps/CMakeLists.txt).
+INSTALL_LICENCES = REPO / "deps" / "licence_texts.cmake"
 
 
 def write(path: Path, text: str = "text\n") -> Path:
@@ -35,18 +38,35 @@ class Fixture:
         write(self.repo / "deps" / "CMakeLists.txt",
               "include(ExternalProject)\ninclude(Stub/Stub.cmake)\n")
         (self.repo / "deps_src").mkdir(parents=True)
-        (self.deps).mkdir(parents=True)
-        write(self.deps / "dep_Stub-prefix" / "src" / "dep_Stub" / "LICENSE")
+        self.sources = root / "sources"
+        # The deps cache keeps only the install tree, so that is all the fixture has.
+        self.licences = self.deps / "OrcaSlicer_dep" / "usr" / "local" / "share" / "licenses"
+        self.licences.mkdir(parents=True)
+        self.deps_built = self.licences / "DEPS-BUILT.txt"
+        self.deps_built.write_text("")
         (self.appdir / "bin").mkdir(parents=True)
         self.bundled = root / "bundled-libs.txt"
         self.bundled.write_text("")
+        self.dep("Stub", "LICENSE")
 
-    def dep(self, name: str, *files: str) -> Path:
-        src = self.deps / f"dep_{name}-prefix" / "src" / f"dep_{name}"
+    def dep(self, name: str, *files: str, notices=()) -> Path:
+        """Build a dep: its source tree goes through deps/licence_texts.cmake."""
+        src = self.sources / name
         src.mkdir(parents=True)
         for f in files:
             write(src / f, f"{name} {f}\n")
+        for rel, text in notices:
+            write(src / rel, text)
+        subprocess.run(["cmake", f"-DSRC={src}", f"-DDST={self.licences / name}",
+                        f"-DNOTICES={'|'.join(rel for rel, _ in notices)}",
+                        "-P", str(INSTALL_LICENCES)], check=True, capture_output=True)
+        self.deps_built.write_text(self.deps_built.read_text() + name + "\n")
         return src
+
+    def unbuild(self, name: str):
+        shutil.rmtree(self.licences / name)
+        names = [n for n in self.deps_built.read_text().split() if n != name]
+        self.deps_built.write_text("".join(n + "\n" for n in names))
 
     def vendored(self, name: str, *files: str) -> Path:
         d = self.repo / "deps_src" / name
@@ -161,12 +181,12 @@ class AppImageLicencesTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("reason", result.stderr)
 
-    def test_notice_source_copies_the_leading_comment_of_a_file(self):
-        src = self.fx.dep("OCCT", "LICENSE_LGPL_21.txt")
-        write(src / "src" / "delabella.cpp",
-              "/*\nMIT License\nCopyright (C) 2018 GUMIX\n*/\n\n#include <x>\nint code;\n")
-        self.fx.source("OCCT notice @deps/dep_OCCT-prefix/src/dep_OCCT/src/delabella.cpp")
+    def test_installed_notice_becomes_the_leading_comment_of_the_file(self):
+        self.fx.dep("OCCT", "LICENSE_LGPL_21.txt", notices=[(
+            "src/BRepMesh/delabella.cpp",
+            "/*\nMIT License\nCopyright (C) 2018 GUMIX\n*/\n\n#include <x>\nint code;\n")])
         self.assert_green(self.fx.collect())
+        self.assertFalse((self.fx.appdir / "share" / "licenses" / "OCCT" / "sources").exists())
         notice = self.fx.appdir / "share" / "licenses" / "OCCT" / "delabella.cpp.notice.txt"
         text = notice.read_text()
         self.assertIn("Copyright (C) 2018 GUMIX", text)
@@ -185,14 +205,14 @@ class AppImageLicencesTest(unittest.TestCase):
     def test_file_source_copies_a_named_file(self):
         self.fx.dep("FFMPEG", "COPYING.LGPLv2.1")
         self.fx.dep("libnoise", "README.md")
-        self.fx.source("libnoise file @deps/dep_FFMPEG-prefix/src/dep_FFMPEG/COPYING.LGPLv2.1")
+        self.fx.source("libnoise file @licences/FFMPEG/COPYING.LGPLv2.1")
         self.assert_green(self.fx.collect())
         self.assertTrue((self.fx.appdir / "share" / "licenses" / "libnoise"
                          / "COPYING.LGPLv2.1").is_file())
         self.assert_green(self.fx.check())
 
     def test_missing_source_file_fails_collect(self):
-        self.fx.source("libnoise file @deps/nowhere/COPYING")
+        self.fx.source("libnoise file @licences/nowhere/COPYING")
         result = self.fx.collect()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("nowhere", result.stderr)
@@ -273,7 +293,7 @@ class AppImageLicencesTest(unittest.TestCase):
         text = "".join(f"include({n}/{n}.cmake)\n" for n in names)
         text += "if (NOT JPEG_FOUND)\n    include(JPEG/JPEG.cmake)\nendif()\n"
         write(self.fx.repo / "deps" / "CMakeLists.txt", text)
-        shutil.rmtree(self.fx.deps / "dep_Stub-prefix")
+        self.fx.unbuild("Stub")
 
     def test_empty_deps_tree_fails_check(self):
         self.require_deps("Boost", "OCCT")
@@ -284,14 +304,32 @@ class AppImageLicencesTest(unittest.TestCase):
             shutil.rmtree(d)
         result = self.fx.check()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Boost", result.stderr)
-        self.assertIn("OCCT", result.stderr)
+        self.assertIn("DEPS-BUILT.txt", result.stderr)
 
     def test_empty_deps_tree_fails_collect(self):
         self.require_deps("Boost", "OCCT")
+        shutil.rmtree(self.fx.deps)
+        self.fx.deps.mkdir()
+        result = self.fx.collect()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DEPS-BUILT.txt", result.stderr)
+
+    def test_deps_built_without_occt_fails_collect(self):
+        self.require_deps("Boost", "OCCT")
+        self.fx.dep("Boost", "LICENSE_1_0.txt")
         result = self.fx.collect()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("OCCT", result.stderr)
+
+    def test_dep_source_trees_are_not_read(self):
+        # On a deps cache hit only the install tree exists; a licence left in a
+        # dep_<name>-prefix source tree must not count.
+        self.fx.dep("libnoise", "README.md")
+        write(self.fx.deps / "dep_libnoise-prefix" / "src" / "dep_libnoise" / "COPYING.txt")
+        self.assert_green(self.fx.collect())
+        result = self.fx.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("libnoise", result.stdout)
 
     def test_deps_tree_missing_one_required_dep_fails_check(self):
         self.require_deps("Boost", "OCCT")
@@ -299,7 +337,7 @@ class AppImageLicencesTest(unittest.TestCase):
         self.fx.dep("OCCT", "LICENSE_LGPL_21.txt")
         self.assert_green(self.fx.collect())
         self.assert_green(self.fx.check())
-        shutil.rmtree(self.fx.deps / "dep_OCCT-prefix")
+        self.fx.unbuild("OCCT")
         result = self.fx.check()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("OCCT", result.stderr)

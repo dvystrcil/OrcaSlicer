@@ -490,5 +490,43 @@ endif()
 
 add_custom_target(deps ALL DEPENDS ${_dep_list})
 
+# Licence texts for the Linux AppImage (scripts/appimage_licences.py). Every dependency
+# copies its licence files from its source tree into the install tree after it installs,
+# because the deps cache keeps only the install tree. Extra files per dependency:
+#   DEP_LICENCE_FILES_<Dep>    files relative to the source root, shipped as they are
+#   DEP_LICENCE_NOTICES_<Dep>  source files whose leading comment is a notice
+# DEPS-BUILT.txt names every dependency this configuration builds.
+if (LINUX AND NOT FLATPAK)
+    set(DEP_LICENCE_FILES_wxWidgets docs/licence.txt docs/lgpl.txt docs/gpl.txt)
+    set(DEP_LICENCE_FILES_wxInspector README.md)
+    # OCCT 7.6.1 compiles in delabella (MIT, TKMesh) and David M. Gay's strtod (TKernel).
+    set(DEP_LICENCE_NOTICES_OCCT src/BRepMesh/delabella.cpp src/Standard/Standard_Strtod.cxx)
+    # libnoise has no licence file; its headers carry the LGPL-2.1+ notice.
+    set(DEP_LICENCE_NOTICES_libnoise src/basictypes.h)
+
+    set(_licence_root "${DESTDIR}share/licenses")
+    set(_deps_built "")
+    file(GLOB _dep_dirs RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/*")
+    foreach (_dep IN LISTS _dep_dirs)
+        if (NOT TARGET dep_${_dep})
+            continue ()
+        endif ()
+        ExternalProject_Get_Property(dep_${_dep} SOURCE_DIR)
+        # A ';' list would split into separate arguments of the step command.
+        string(REPLACE ";" "|" _files "${DEP_LICENCE_FILES_${_dep}}")
+        string(REPLACE ";" "|" _notices "${DEP_LICENCE_NOTICES_${_dep}}")
+        ExternalProject_Add_Step(dep_${_dep} install_licences
+            DEPENDEES install
+            COMMENT "Installing licence texts of ${_dep}"
+            COMMAND ${CMAKE_COMMAND} -DSRC=${SOURCE_DIR} -DDST=${_licence_root}/${_dep}
+                "-DFILES=${_files}" "-DNOTICES=${_notices}"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/licence_texts.cmake
+        )
+        string(APPEND _deps_built "${_dep}\n")
+    endforeach ()
+    file(MAKE_DIRECTORY "${_licence_root}")
+    file(WRITE "${_licence_root}/DEPS-BUILT.txt" "${_deps_built}")
+endif ()
+
 # Note: I'm not using any of the LOG_xxx options in ExternalProject_Add() commands
 # because they seem to generate bogus build files (possibly a bug in ExternalProject).

@@ -3,7 +3,9 @@
 
 collect  Fill <appdir>/share/licenses/ at build time:
            QualityFirstSlicer/LICENSE.txt   the repo's LICENSE.txt
-           <Dep>/                           licence files at the root of each deps/ source tree
+           <Dep>/                           the licence texts each deps/ ExternalProject installed
+                                            into the deps install tree (deps/licence_texts.cmake);
+                                            files under its sources/ give <file>.notice.txt
            deps_src/<name>/                 licence files at the root of each deps_src/ component
            <debian-package>/copyright       for each system library bundled_dependency_closure copied
          plus the extra sources in scripts/appimage_licences/sources.txt, and
@@ -64,10 +66,19 @@ def is_licence_name(name: str) -> bool:
     return any(fnmatch.fnmatchcase(low, p) for p in PATTERNS)
 
 
-def dep_names(deps_build: Path):
-    for p in sorted(deps_build.glob("dep_*-prefix")):
-        if p.is_dir():
-            yield p.name[len("dep_"):-len("-prefix")]
+DEPS_BUILT = "DEPS-BUILT.txt"
+# The deps install tree, as deps/CMakeLists.txt names it (destdir is the old name).
+DEPS_PREFIXES = (Path("OrcaSlicer_dep") / "usr" / "local", Path("destdir") / "usr" / "local")
+
+
+def deps_licence_root(deps_build: Path) -> Path:
+    """share/licenses of the deps install tree, which the deps cache keeps."""
+    for prefix in DEPS_PREFIXES:
+        root = deps_build / prefix / LICENSES
+        if (root / DEPS_BUILT).is_file():
+            return root
+    fail(f"no {DEPS_BUILT} under {deps_build}/{{{','.join(str(p) for p in DEPS_PREFIXES)}}}"
+         f"/{LICENSES}: the deps tree was built without licence texts or is not a deps tree")
 
 
 def required_deps(repo: Path):
@@ -84,15 +95,29 @@ def checked_dep_names(repo: Path, deps_build: Path):
     so a wrong or empty deps tree cannot pass as a build with nothing to license."""
     if not deps_build.is_dir():
         fail(f"deps build tree not found: {deps_build}")
-    built = list(dep_names(deps_build))
+    built = (deps_licence_root(deps_build) / DEPS_BUILT).read_text().split()
     absent = [n for n in required_deps(repo) if n not in built]
     if absent:
-        fail(f"deps build tree {deps_build} lacks dep_<name>-prefix for: {' '.join(absent)}")
+        fail(f"{DEPS_BUILT} in {deps_build} lacks deps the build always makes: {' '.join(absent)}")
     return built
 
 
-def dep_source(deps_build: Path, name: str) -> Path:
-    return deps_build / f"dep_{name}-prefix" / "src" / f"dep_{name}"
+def copy_installed_licences(src: Path, dst: Path):
+    """Copy a dep's installed licence directory; files under sources/ become notices."""
+    if not src.is_dir():
+        return
+    for entry in sorted(src.iterdir()):
+        if entry.name == "sources" and entry.is_dir():
+            for f in sorted(entry.iterdir()):
+                if f.is_file():
+                    dst.mkdir(parents=True, exist_ok=True)
+                    (dst / f"{f.name}.notice.txt").write_text(
+                        leading_comment(f.read_text(errors="replace")))
+        elif entry.is_dir():
+            shutil.copytree(entry, dst / entry.name, dirs_exist_ok=True)
+        elif entry.is_file():
+            dst.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(entry, dst / entry.name)
 
 
 def vendored_names(repo: Path):
@@ -141,12 +166,14 @@ def copy_licences_from_root(src: Path, dst: Path):
             shutil.copyfile(entry, dst / entry.name)
 
 
-def resolve(path: str, repo: Path, deps_build: Path) -> Path:
+def resolve(path: str, repo: Path, deps_build: Path, licence_root: Path) -> Path:
+    if path.startswith("@licences/"):
+        return licence_root / path[len("@licences/"):]
     if path.startswith("@deps/"):
         return deps_build / path[len("@deps/"):]
     if path.startswith("@repo/"):
         return repo / path[len("@repo/"):]
-    fail(f"source path must start with @deps/ or @repo/: {path}")
+    fail(f"source path must start with @licences/, @deps/ or @repo/: {path}")
 
 
 def dpkg_package(path: Path):
@@ -177,8 +204,10 @@ def collect(args):
     (out / QFS).mkdir(exist_ok=True)
     shutil.copyfile(repo / "LICENSE.txt", out / QFS / "LICENSE.txt")
 
-    for name in checked_dep_names(repo, deps_build):
-        copy_licences_from_root(dep_source(deps_build, name), out / name)
+    dep_list = checked_dep_names(repo, deps_build)
+    licence_root = deps_licence_root(deps_build)
+    for name in dep_list:
+        copy_installed_licences(licence_root / name, out / name)
     for name in vendored_names(repo):
         copy_licences_from_root(repo / "deps_src" / name, out / "deps_src" / name)
 
@@ -194,7 +223,7 @@ def collect(args):
         if kind == "path":
             path_rules.append((arg, component))
             continue
-        src = resolve(arg, repo, deps_build)
+        src = resolve(arg, repo, deps_build, licence_root)
         if not src.is_file():
             fail(f"sources.txt:{n}: {src} does not exist")
         dst = out / component
