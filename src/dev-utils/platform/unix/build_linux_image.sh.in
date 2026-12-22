@@ -88,6 +88,8 @@ copy_shared_object_to_dir() {
         return 0
     fi
     cp -fL "$src_real" "$dst_dir/$dst_name"
+    # Where each bundled file came from, so its licence can be found (scripts/appimage_licences.py).
+    printf '%s\t%s\n' "${dst_dir#"$APPDIR_ABS"/}/$dst_name" "$src_real" >> "$BUNDLED_LIBS_RECORD"
 
     if [ -L "$src" ]; then
         ln -snf "$dst_name" "$dst_dir/$(basename "$src")"
@@ -180,6 +182,9 @@ echo -n "[9/9] Generating Linux app..."
     GDK_PIXBUF_DIR="$LIB_DIR/gdk-pixbuf-2.0/2.10.0/loaders"
 
     mkdir -p "$BIN_DIR" "$LIB_DIR" "$PRIVATE_LIB_DIR" "$SHARE_DIR" "$LIBEXEC_DIR"
+    APPDIR_ABS="$(cd -- "$APPDIR" && pwd)"
+    BUNDLED_LIBS_RECORD="$PWD/bundled_libs.txt"
+    : > "$BUNDLED_LIBS_RECORD"
     if [ "$BUNDLE_DESKTOP_STACK" = "1" ]; then
         mkdir -p "$GST_PLUGIN_DIR" "$GIO_MODULE_DIR" "$GDK_PIXBUF_DIR"
     fi
@@ -443,6 +448,17 @@ EOF
 
     if [ -x "${CHECK_SCRIPT}" ] && [ -z "${ORCA_SKIP_APPIMAGE_AUDIT}" ]; then
         "${CHECK_SCRIPT}" "$APPDIR" "$BIN_DIR/@SLIC3R_APP_CMD@"
+    fi
+
+    # Licence texts of QFS and every bundled component, into share/licenses/. CI checks the
+    # final AppImage again after it is repacked (build_orca.yml). The deps tree is the one
+    # build_linux.sh builds: deps/<this build directory's name>.
+    LICENCE_TOOL="${REPO_ROOT}/scripts/appimage_licences.py"
+    DEPS_BUILD_DIR="${ORCA_DEPS_BUILD_DIR:-${REPO_ROOT}/deps/$(basename "$PWD")}"
+    python3 "$LICENCE_TOOL" collect --repo "$REPO_ROOT" --deps-build "$DEPS_BUILD_DIR" \
+        --bundled-libs "$BUNDLED_LIBS_RECORD" "$APPDIR"
+    if [ -z "${ORCA_SKIP_LICENCE_CHECK}" ]; then
+        python3 "$LICENCE_TOOL" check --repo "$REPO_ROOT" --deps-build "$DEPS_BUILD_DIR" "$APPDIR"
     fi
 # } &> $ROOT/Build.log # Capture all command output
 echo "done"

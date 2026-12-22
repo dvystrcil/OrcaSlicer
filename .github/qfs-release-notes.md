@@ -42,3 +42,7 @@ QFS keeps its **own configuration folder**, apart from stock OrcaSlicer, so you 
 ## Licence
 
 QFS is OrcaSlicer with changes, and is distributed under the same licence: [GNU AGPL v3](https://github.com/dvystrcil/OrcaSlicer/blob/@TAG@/LICENSE.txt). The source for this build is the tag `@TAG@` in [dvystrcil/OrcaSlicer](https://github.com/dvystrcil/OrcaSlicer/tree/@TAG@).
+
+QFS bundles third-party libraries. Their licence texts and notices are in the AppImage under `share/licenses/`, one folder per component, with a `README.txt` that explains the layout. To read them, unpack the AppImage: `./@APPIMAGE@ --appimage-extract 'share/licenses/*'`. The files are then in `squashfs-root/share/licenses/`. The corresponding source of every bundled library is in the same tag [`@TAG@`](https://github.com/dvystrcil/OrcaSlicer/tree/@TAG@): the `deps/` recipes pin each library's source archive, and `deps_src/` holds the vendored ones.
+
+QFS makes use of facilities provided by the Open CASCADE Technology software (OCCT 7.6.1), under the GNU LGPL 2.1 with the Open CASCADE exception. Its licence, exception and notices are in `share/licenses/OCCT/`.
