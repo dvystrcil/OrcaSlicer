@@ -746,6 +746,16 @@ jobs:
           appimagetool=$(find build -name "appimagetool.AppImage" | head -1)
           ARCH=$(uname -m) "$appimagetool" --appimage-extract-and-run squashfs-root "$appimage"
           rm -rf squashfs-root
+
+        # build_linux_image.sh collects and checks share/licenses/ in the AppDir, but the
+        # step above repacks the AppImage, so check what actually ships.
+      - name: Check licence texts in the final AppImage (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          appimage=$(find build -maxdepth 1 -name "OrcaSlicer_Linux_AppImage*.AppImage" | head -1)
+          python3 scripts/appimage_licences.py check --repo . --deps-build deps/build "$appimage"
         # Ship the freshly-built validator so slice_check_linux (build_all.yml)
         # can slice-sweep the shipped profiles with this PR's engine. Taken from
         # the aarch64 leg so the sweep also exercises the arm build; x86_64 on
