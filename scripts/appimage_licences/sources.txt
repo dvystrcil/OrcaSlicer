@@ -47,3 +47,7 @@ python3 so libpython*
 uv file @repo/scripts/appimage_licences/texts/uv/LICENSE-MIT
 uv file @repo/scripts/appimage_licences/texts/uv/LICENSE-APACHE
 uv path resources/tools/uv/*
+
+# The CPython runtime staged in lib/python/ comes from the python3 dep; libpython is
+# bundled from there into lib/orca-runtime.
+python3 path lib/python/*

@@ -244,11 +244,15 @@ def collect(args):
             rel, _, source = line.partition("\t")
             source = Path(source)
             component = UNRESOLVED
-            try:
-                inside_deps = source.resolve().is_relative_to(deps_build)
-            except OSError:
-                inside_deps = False
-            if inside_deps:
+            real = source.resolve()
+            appdir_real = appdir.resolve()
+            if real.is_relative_to(appdir_real):
+                # Copied from a file already in the AppDir (libpython from the staged
+                # CPython runtime in lib/python/): the path rules name its component.
+                inside = str(real.relative_to(appdir_real))
+                component = next((c for g, c in path_rules if fnmatch.fnmatchcase(inside, g)),
+                                 UNRESOLVED)
+            elif real.is_relative_to(deps_build):
                 component = next((c for g, c in so_rules
                                   if fnmatch.fnmatchcase(Path(rel).name, g)), UNRESOLVED)
             else:

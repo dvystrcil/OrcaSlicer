@@ -354,6 +354,18 @@ class AppImageLicencesTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("deps/CMakeLists.txt", result.stderr)
 
+    def test_library_copied_from_the_appdir_python_runtime_maps_to_python3(self):
+        # bundle_dependency_closure finds libpython in the staged CPython runtime,
+        # lib/python/lib/, inside the AppDir itself.
+        self.fx.dep("python3", "LICENSE")
+        staged = write(self.fx.appdir / "lib" / "python" / "lib" / "libpython3.12.so.1.0")
+        self.fx.source("python3 path lib/python/*")
+        self._bundle("lib/orca-runtime/libpython3.12.so.1.0", staged)
+        self.assert_green(self.fx.collect())
+        manifest = (self.fx.appdir / "share" / "licenses" / "BUNDLED-LIBRARIES.txt").read_text()
+        self.assertIn("lib/orca-runtime/libpython3.12.so.1.0\tpython3", manifest)
+        self.assert_green(self.fx.check())
+
     def test_check_without_deps_build_tree_is_an_error(self):
         self.assert_green(self.fx.collect())
         result = self.fx.run("check", "--repo", str(self.fx.repo), "--deps-build",
