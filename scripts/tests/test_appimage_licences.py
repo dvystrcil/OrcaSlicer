@@ -49,6 +49,15 @@ class Fixture:
         self.bundled = root / "bundled-libs.txt"
         self.bundled.write_text("")
         self.dep("Stub", "LICENSE")
+        self.build = root / "build"
+        self.link()
+
+    def link(self, *libs: str):
+        """The app's generated Ninja file, linking these libraries."""
+        write(self.build / "CMakeFiles" / "impl-Release.ninja",
+              "build Release/orca-slicer: LINK main.o | lib/libown.a\n"
+              f"  LINK_LIBRARIES = lib/libown.a {self.deps}/OrcaSlicer_dep/usr/local/lib/libdep.a "
+              f"{' '.join(libs)} -ldl\n")
 
     def dep(self, name: str, *files: str, notices=()) -> Path:
         """Build a dep: its source tree goes through deps/licence_texts.cmake."""
@@ -91,11 +100,12 @@ class Fixture:
 
     def collect(self) -> subprocess.CompletedProcess:
         return self.run("collect", "--repo", str(self.repo), "--deps-build", str(self.deps),
-                        "--bundled-libs", str(self.bundled), str(self.appdir))
+                        "--build-dir", str(self.build), "--bundled-libs", str(self.bundled),
+                        str(self.appdir))
 
     def check(self) -> subprocess.CompletedProcess:
         return self.run("check", "--repo", str(self.repo), "--deps-build", str(self.deps),
-                        str(self.appdir))
+                        "--build-dir", str(self.build), str(self.appdir))
 
 
 class AppImageLicencesTest(unittest.TestCase):
@@ -144,18 +154,91 @@ class AppImageLicencesTest(unittest.TestCase):
         self.assertIn("QualityFirstSlicer", result.stdout)
 
     def test_licence_files_and_directories_are_copied_from_the_dep_source_root(self):
-        src = self.fx.dep("CGAL", "LICENSE", "LICENSE.LGPL", "README.md", "LICENSES/BSL-1.0.txt")
+        self.fx.dep("CGAL", "LICENSE", "LICENSE.LGPL", "README.md", "LICENSES/BSL-1.0.txt")
         self.fx.dep("OCCT", "LICENSE_LGPL_21.txt", "OCCT_LGPL_EXCEPTION.txt")
-        write(src / "src" / "LICENSE", "deep file is not copied\n")
         self.assert_green(self.fx.collect())
         lic = self.fx.appdir / "share" / "licenses"
         self.assertTrue((lic / "CGAL" / "LICENSE").is_file())
         self.assertTrue((lic / "CGAL" / "LICENSE.LGPL").is_file())
         self.assertTrue((lic / "CGAL" / "LICENSES" / "BSL-1.0.txt").is_file())
         self.assertFalse((lic / "CGAL" / "README.md").exists())
-        self.assertFalse((lic / "CGAL" / "src").exists())
+        # Already shipped from the root, so not repeated under nested/.
+        self.assertFalse((lic / "CGAL" / "nested").exists())
         self.assertTrue((lic / "OCCT" / "LICENSE_LGPL_21.txt").is_file())
         self.assertTrue((lic / "OCCT" / "OCCT_LGPL_EXCEPTION.txt").is_file())
+
+    def test_licences_of_code_nested_in_a_dep_are_shipped(self):
+        """libdatachannel compiles in usrsctp (BSD), whose notice must go with the binary."""
+        self.fx.dep("DataChannel", "LICENSE", "deps/usrsctp/LICENSE.md", "deps/libjuice/LICENSE",
+                    "3rdparty/libwebp/PATENTS", "contrib/clipper/License.txt")
+        self.assert_green(self.fx.collect())
+        nested = self.fx.appdir / "share" / "licenses" / "DataChannel" / "nested"
+        self.assertEqual(sorted(str(p.relative_to(nested)) for p in nested.rglob("*") if p.is_file()),
+                         ["3rdparty/libwebp/PATENTS", "contrib/clipper/License.txt",
+                          "deps/libjuice/LICENSE", "deps/usrsctp/LICENSE.md"])
+
+    def test_nested_test_data_and_non_text_files_are_not_shipped(self):
+        self.fx.dep("Assimp", "LICENSE", "test/models/Ogre/LICENSE", "samples/data/COPYING",
+                    "samples/licenseplate_motion.jpg", "scripts/copyright.pl",
+                    "tools/license_check.hpp", "doc/copyright.adoc")
+        self.assert_green(self.fx.collect())
+        self.assertFalse((self.fx.appdir / "share" / "licenses" / "Assimp" / "nested").exists())
+
+    def test_nested_licence_does_not_stand_in_for_the_deps_own(self):
+        self.fx.dep("libnoise", "README.md", "contrib/other/LICENSE")
+        self.assert_green(self.fx.collect())
+        result = self.fx.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("libnoise", result.stdout)
+
+    def test_licences_nested_in_a_vendored_component_are_shipped(self):
+        self.fx.vendored("mcut", "LICENSE.txt", "include/mcut/internal/cdt/LICENSE.txt",
+                         "tests/data/LICENSE")
+        self.assert_green(self.fx.collect())
+        mcut = self.fx.appdir / "share" / "licenses" / "deps_src" / "mcut"
+        self.assertTrue((mcut / "nested/include/mcut/internal/cdt/LICENSE.txt").is_file())
+        self.assertFalse((mcut / "nested" / "tests").exists())
+
+    def test_texts_a_root_licence_refers_to_are_shipped(self):
+        self.fx.dep("JPEG", "LICENSE.md", "README.ijg")
+        self.fx.dep("TBB", "LICENSE.txt", "third-party-programs.txt")
+        self.assert_green(self.fx.collect())
+        lic = self.fx.appdir / "share" / "licenses"
+        self.assertTrue((lic / "JPEG" / "README.ijg").is_file())
+        self.assertTrue((lic / "TBB" / "third-party-programs.txt").is_file())
+
+    def test_static_system_library_without_a_licence_fails_the_check(self):
+        """libspnav.a is linked into the binary, so no file in the AppDir shows it."""
+        lib = write(self.fx.sources / "sys" / "libspnav.a")
+        self.fx.link(str(lib))
+        self.assert_green(self.fx.collect())
+        result = self.fx.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("libspnav.a", result.stdout)
+
+    def test_static_library_the_collector_did_not_see_fails_the_check(self):
+        self.assert_green(self.fx.collect())
+        self.fx.link("/usr/lib/libspnav.a")
+        result = self.fx.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("/usr/lib/libspnav.a", result.stdout)
+
+    def test_static_system_library_takes_the_debian_copyright_file(self):
+        lib = next((p for p in sorted(Path("/usr/lib").glob("*-linux-gnu/lib*.a"))
+                    if p.name == "librt.a"), None)
+        if lib is None or not Path("/usr/share/doc/libc6-dev/copyright").is_file():
+            self.skipTest("needs a Debian/Ubuntu host with libc6-dev")
+        self.fx.link(str(lib))
+        self.assert_green(self.fx.collect())
+        self.assertTrue((self.fx.appdir / "share/licenses/libc6-dev/copyright").is_file())
+        self.assert_green(self.fx.check())
+
+    def test_missing_ninja_file_is_an_error(self):
+        self.assert_green(self.fx.collect())
+        shutil.rmtree(self.fx.build)
+        for result in (self.fx.collect(), self.fx.check()):
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("ninja", result.stderr)
 
     def test_vendored_components_go_under_deps_src(self):
         self.fx.dep("Qhull", "COPYING.txt")
@@ -277,6 +360,9 @@ class AppImageLicencesTest(unittest.TestCase):
                          Path("/usr/share/doc/zlib1g/copyright").read_bytes())
         self.assertIn(f"lib/orca-runtime/{real.name}\tzlib1g",
                       (lic / "BUNDLED-LIBRARIES.txt").read_text())
+        # Its source is not in the QFS tag, so the exact package version is recorded.
+        packages = (lic / "SYSTEM-PACKAGES.txt").read_text()
+        self.assertRegex(packages, r"(?m)^zlib1g\tzlib\t1:\S+")
         self.assert_green(self.fx.check())
 
     def test_python_runtime_and_bin_are_not_counted_as_bundled_libraries(self):
@@ -380,7 +466,8 @@ class AppImageLicencesTest(unittest.TestCase):
     def test_check_without_deps_build_tree_is_an_error(self):
         self.assert_green(self.fx.collect())
         result = self.fx.run("check", "--repo", str(self.fx.repo), "--deps-build",
-                             str(self.fx.deps / "absent"), str(self.fx.appdir))
+                             str(self.fx.deps / "absent"), "--build-dir", str(self.fx.build),
+                             str(self.fx.appdir))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("absent", result.stderr)
 
@@ -388,6 +475,15 @@ class AppImageLicencesTest(unittest.TestCase):
         self.assert_green(self.fx.collect())
         readme = (self.fx.appdir / "share" / "licenses" / "README.txt").read_text()
         self.assertIn("Open CASCADE Technology", readme)
+
+
+class ReleaseNotesTest(unittest.TestCase):
+    def test_source_statement_covers_system_libraries_and_uv(self):
+        """Not every bundled library is built from the release tag."""
+        notes = (REPO / ".github" / "qfs-release-notes.md").read_text()
+        self.assertNotIn("source of every bundled library is in the same tag", notes)
+        self.assertIn("SYSTEM-PACKAGES.txt", notes)
+        self.assertIn("astral-sh/uv", notes)
 
 
 if __name__ == "__main__":

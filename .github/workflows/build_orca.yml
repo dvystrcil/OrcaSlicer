@@ -755,7 +755,7 @@ jobs:
         run: |
           set -euo pipefail
           appimage=$(find build -maxdepth 1 -name "OrcaSlicer_Linux_AppImage*.AppImage" | head -1)
-          python3 scripts/appimage_licences.py check --repo . --deps-build deps/build "$appimage"
+          python3 scripts/appimage_licences.py check --repo . --deps-build deps/build --build-dir build "$appimage"
         # Ship the freshly-built validator so slice_check_linux (build_all.yml)
         # can slice-sweep the shipped profiles with this PR's engine. Taken from
         # the aarch64 leg so the sweep also exercises the arm build; x86_64 on

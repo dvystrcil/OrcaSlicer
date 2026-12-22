@@ -456,9 +456,10 @@ EOF
     LICENCE_TOOL="${REPO_ROOT}/scripts/appimage_licences.py"
     DEPS_BUILD_DIR="${ORCA_DEPS_BUILD_DIR:-${REPO_ROOT}/deps/$(basename "$PWD")}"
     python3 "$LICENCE_TOOL" collect --repo "$REPO_ROOT" --deps-build "$DEPS_BUILD_DIR" \
-        --bundled-libs "$BUNDLED_LIBS_RECORD" "$APPDIR"
+        --build-dir "$PWD" --bundled-libs "$BUNDLED_LIBS_RECORD" "$APPDIR"
     if [ -z "${ORCA_SKIP_LICENCE_CHECK}" ]; then
-        python3 "$LICENCE_TOOL" check --repo "$REPO_ROOT" --deps-build "$DEPS_BUILD_DIR" "$APPDIR"
+        python3 "$LICENCE_TOOL" check --repo "$REPO_ROOT" --deps-build "$DEPS_BUILD_DIR" \
+            --build-dir "$PWD" "$APPDIR"
     fi
 # } &> $ROOT/Build.log # Capture all command output
 echo "done"

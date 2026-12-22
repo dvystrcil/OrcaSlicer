@@ -6,17 +6,23 @@ collect  Fill <appdir>/share/licenses/ at build time:
            <Dep>/                           the licence texts each deps/ ExternalProject installed
                                             into the deps install tree (deps/licence_texts.cmake);
                                             files under its sources/ give <file>.notice.txt
+           <component>/nested/<path>        licences of other projects inside a component's source
            deps_src/<name>/                 licence files at the root of each deps_src/ component
-           <debian-package>/copyright       for each system library bundled_dependency_closure copied
+           <debian-package>/copyright       for each system library bundled_dependency_closure copied,
+                                            and each static system library the app build links
          plus the extra sources in scripts/appimage_licences/sources.txt, and
-         BUNDLED-LIBRARIES.txt, which names the component of every bundled ELF file.
+         BUNDLED-LIBRARIES.txt, which names the component of every bundled ELF file, and
+         SYSTEM-PACKAGES.txt, which names the source package of every system library.
 
 check    Fail when a component has no licence file under share/licenses/, unless it is on
          scripts/appimage_licences/allowlist.txt with a reason. Takes the AppDir or the
          final .AppImage (which it extracts), so it also sees what a repack changed.
 
 The expected components come from the repo and the deps build tree, not from what was
-collected, so a component the collector skipped shows up as missing.
+collected, so a component the collector skipped shows up as missing. The check needs one
+licence file per component. It cannot tell that a notice nested inside a component is missing.
+Static system libraries come from the Ninja files of the app build, as absolute .a paths; one
+linked as -l<name> is not seen.
 """
 
 import argparse
@@ -32,10 +38,18 @@ from pathlib import Path
 QFS = "QualityFirstSlicer"
 LICENSES = Path("share") / "licenses"
 MANIFEST = "BUNDLED-LIBRARIES.txt"
+SYSTEM_PACKAGES = "SYSTEM-PACKAGES.txt"
+NESTED = "nested"
+STATIC = "static:"
 CONFIG_DIR = Path("scripts") / "appimage_licences"
 # Names of licence files and directories at the root of a source tree.
-PATTERNS = ("licen[cs]e*", "copying*", "copyright*", "notice*", "unlicense*", "*_lgpl_*",
-            "*lgpl_exception*")
+PATTERNS = ("licen[cs]e*", "copying*", "copyright*", "notice*", "unlicense*", "patents*",
+            "third-party*", "readme.ijg", "*_lgpl_*", "*lgpl_exception*")
+# Below the root: directories of test data, and files that are not licence texts. Keep in step
+# with deps/licence_texts.cmake.
+SKIP_DIRS = re.compile(r"(tests?|testing|testdata|samples?|examples?|demos?|bench)", re.IGNORECASE)
+NOT_TEXT = {f".{e}" for e in ("py pl pm sh js css h hh hpp hxx c cc cpp cxx cs java in cmake xml "
+                              "xsl html adoc qbk rtf png jpg jpeg svg gif ico").split()}
 UNRESOLVED = "?"
 
 README = """\
@@ -45,14 +59,22 @@ QualityFirstSlicer/  QFS itself (GNU AGPL-3.0).
 deps_src/<name>/     components vendored in the QFS source tree.
 <name>/              libraries built from source by deps/ or, for system libraries copied
                      into lib/, the Debian package they came from (its copyright file).
-BUNDLED-LIBRARIES.txt names the component of every shared library in lib/.
+<name>/nested/       other projects whose source is inside that component. Some of these
+                     texts are for code that this build does not use. A text identical
+                     to another one of the same component is not repeated.
+BUNDLED-LIBRARIES.txt names the component of every shared library in lib/, and of every
+                     system library linked into the program ("static:").
+SYSTEM-PACKAGES.txt  names the package, source package, source version and source page of
+                     every library that comes from the build system's Linux distribution.
 
 This software makes use of facilities provided by the Open CASCADE Technology software
 (OCCT, https://dev.opencascade.org), used under the GNU LGPL 2.1 with the Open CASCADE
 exception; see OCCT/.
 
-The corresponding source of this build is the release tag of
-https://github.com/dvystrcil/OrcaSlicer that the AppImage was built from.
+The source of QFS and of the libraries built by deps/ and deps_src/ is the release tag of
+https://github.com/dvystrcil/OrcaSlicer that the AppImage was built from. The source of the
+distribution's libraries is at the pages in SYSTEM-PACKAGES.txt. uv is a prebuilt program from
+https://github.com/astral-sh/uv, which has its source.
 """
 
 
@@ -166,6 +188,39 @@ def copy_licences_from_root(src: Path, dst: Path):
             shutil.copyfile(entry, dst / entry.name)
 
 
+def copy_nested_licences(src: Path, dst: Path):
+    """Licence texts below the root of a vendored component, unless already copied."""
+    seen = {p.read_bytes() for p in dst.rglob("*") if p.is_file()}
+    for root, dirs, files in os.walk(src):
+        dirs[:] = sorted(d for d in dirs if not SKIP_DIRS.fullmatch(d))
+        rel = Path(root).relative_to(src)
+        if not rel.parts:
+            continue
+        for f in sorted(files):
+            path = Path(root) / f
+            if not is_licence_name(f) or path.suffix.lower() in NOT_TEXT:
+                continue
+            data = path.read_bytes()
+            if data in seen:
+                continue
+            seen.add(data)
+            (dst / NESTED / rel).mkdir(parents=True, exist_ok=True)
+            (dst / NESTED / rel / f).write_bytes(data)
+
+
+def static_system_libs(build_dir: Path, *own: Path):
+    """Static libraries outside the build, deps and repo trees that the app build links."""
+    ninja = sorted(build_dir.glob("CMakeFiles/impl-*.ninja")) or sorted(build_dir.glob("build.ninja"))
+    if not ninja:
+        fail(f"no ninja file in {build_dir}: cannot tell which static system libraries are linked")
+    own = [str(d.resolve()) + os.sep for d in (build_dir, *own)]
+    libs = set()
+    for path in ninja:
+        libs.update(re.findall(r"(?<![^\s=])/[^\s:|$]+\.a(?!\S)", path.read_text(errors="replace")))
+    return sorted(lib for lib in libs
+                  if not any(str(Path(lib).resolve()).startswith(d) for d in own))
+
+
 def resolve(path: str, repo: Path, deps_build: Path, licence_root: Path) -> Path:
     if path.startswith("@licences/"):
         return licence_root / path[len("@licences/"):]
@@ -195,6 +250,29 @@ def dpkg_package(path: Path):
     return None
 
 
+def source_package(pkg: str):
+    """Source package, version and page of an installed package: its source is not in our tag."""
+    out = subprocess.run(["dpkg-query", "-W", "-f", "${source:Package}\\t${source:Version}\\n", pkg],
+                         capture_output=True, text=True)
+    fields = out.stdout.splitlines()[0].split("\t") if out.stdout else []
+    if out.returncode != 0 or len(fields) != 2:
+        fail(f"no source package known for {pkg}")
+    name, version = fields
+    return name, version, f"https://launchpad.net/ubuntu/+source/{name}/{version}"
+
+
+def collect_system_licence(source: Path, out: Path, packages: set) -> str:
+    """Ship the copyright file of the package that owns source; the package is its component."""
+    pkg = dpkg_package(source)
+    copyright_file = Path("/usr/share/doc") / (pkg or "") / "copyright"
+    if not pkg or not copyright_file.is_file():
+        return UNRESOLVED
+    (out / pkg).mkdir(exist_ok=True)
+    shutil.copyfile(copyright_file, out / pkg / "copyright")
+    packages.add(pkg)
+    return pkg
+
+
 def collect(args):
     repo, deps_build, appdir = args.repo.resolve(), args.deps_build.resolve(), args.appdir
     out = appdir / LICENSES
@@ -210,6 +288,7 @@ def collect(args):
         copy_installed_licences(licence_root / name, out / name)
     for name in vendored_names(repo):
         copy_licences_from_root(repo / "deps_src" / name, out / "deps_src" / name)
+        copy_nested_licences(repo / "deps_src" / name, out / "deps_src" / name)
 
     so_rules, path_rules = [], []
     for n, fields in read_table(repo / CONFIG_DIR / "sources.txt"):
@@ -236,7 +315,7 @@ def collect(args):
         else:
             fail(f"sources.txt:{n}: unknown kind '{kind}'")
 
-    lines = []
+    lines, packages = [], set()
     if args.bundled_libs and args.bundled_libs.is_file():
         for line in args.bundled_libs.read_text().splitlines():
             if not line.strip():
@@ -256,12 +335,7 @@ def collect(args):
                 component = next((c for g, c in so_rules
                                   if fnmatch.fnmatchcase(Path(rel).name, g)), UNRESOLVED)
             else:
-                pkg = dpkg_package(source)
-                copyright_file = Path("/usr/share/doc") / (pkg or "") / "copyright"
-                if pkg and copyright_file.is_file():
-                    (out / pkg).mkdir(exist_ok=True)
-                    shutil.copyfile(copyright_file, out / pkg / "copyright")
-                    component = pkg
+                component = collect_system_licence(source, out, packages)
             if component == UNRESOLVED:
                 print(f"appimage_licences: warning: no licence source for {rel} ({source})",
                       file=sys.stderr)
@@ -271,6 +345,11 @@ def collect(args):
         component = next((c for g, c in path_rules if fnmatch.fnmatchcase(rel, g)), None)
         if rel not in listed and component:
             lines.append(f"{rel}\t{component}")
+    for lib in static_system_libs(args.build_dir, deps_build, repo):
+        component = collect_system_licence(Path(lib), out, packages)
+        lines.append(f"{STATIC}{lib}\t{component}")
+    (out / SYSTEM_PACKAGES).write_text("".join(
+        "\t".join((pkg, *source_package(pkg))) + "\n" for pkg in sorted(packages)))
     (out / MANIFEST).write_text("".join(f"{line}\n" for line in sorted(set(lines))))
     print(f"appimage_licences: collected into {out}")
 
@@ -297,11 +376,13 @@ def bundled_elf_files(appdir: Path):
 
 
 def has_licence(directory: Path) -> bool:
+    """A licence of the component itself: one nested in its source does not count."""
     return directory.is_dir() and any(p.is_file() and p.stat().st_size > 0
+                                      and p.relative_to(directory).parts[0] != NESTED
                                       for p in directory.rglob("*"))
 
 
-def check_appdir(appdir: Path, repo: Path, deps_build: Path) -> int:
+def check_appdir(appdir: Path, repo: Path, deps_build: Path, build_dir: Path) -> int:
     allow = {}
     for n, fields in read_table(repo / CONFIG_DIR / "allowlist.txt"):
         if len(fields) < 2:
@@ -321,7 +402,8 @@ def check_appdir(appdir: Path, repo: Path, deps_build: Path) -> int:
         for line in (lic / MANIFEST).read_text().splitlines():
             rel, _, component = line.partition("\t")
             manifest[rel] = component
-    for rel in sorted(bundled_elf_files(appdir)):
+    static = [STATIC + lib for lib in static_system_libs(build_dir, deps_build, repo)]
+    for rel in [*sorted(bundled_elf_files(appdir)), *static]:
         component = manifest.get(rel)
         if component is None or component == UNRESOLVED:
             if rel not in allow:
@@ -354,13 +436,13 @@ def check(args):
         fail(f"deps build tree not found: {deps_build}")
     target = args.target.resolve()
     if target.is_dir():
-        return check_appdir(target, repo, deps_build)
+        return check_appdir(target, repo, deps_build, args.build_dir)
     if not target.is_file():
         fail(f"not an AppDir or AppImage: {target}")
     with tempfile.TemporaryDirectory(prefix="appimage-licences-") as tmp:
         subprocess.run([str(target), "--appimage-extract"], cwd=tmp, check=True,
                        stdout=subprocess.DEVNULL)
-        return check_appdir(Path(tmp) / "squashfs-root", repo, deps_build)
+        return check_appdir(Path(tmp) / "squashfs-root", repo, deps_build, args.build_dir)
 
 
 def main():
@@ -369,12 +451,14 @@ def main():
     c = sub.add_parser("collect")
     c.add_argument("--repo", type=Path, required=True)
     c.add_argument("--deps-build", type=Path, required=True)
+    c.add_argument("--build-dir", type=Path, required=True, help="CMake build tree of the app")
     c.add_argument("--bundled-libs", type=Path,
                    help="file of '<path in appdir>\\t<source path>' lines")
     c.add_argument("appdir", type=Path)
     k = sub.add_parser("check")
     k.add_argument("--repo", type=Path, required=True)
     k.add_argument("--deps-build", type=Path, required=True)
+    k.add_argument("--build-dir", type=Path, required=True, help="CMake build tree of the app")
     k.add_argument("target", type=Path, help="AppDir or .AppImage")
     args = ap.parse_args()
     if args.cmd == "collect":

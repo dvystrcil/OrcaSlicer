@@ -18,6 +18,11 @@ wxInspector file @licences/wxWidgets/lgpl.txt
 # libnoise (LGPL-2.1+): the archive has no licence file.
 libnoise file @licences/FFMPEG/COPYING.LGPLv2.1
 
+# NLopt's nested luksan/COPYRIGHT names the LGPL-2.1+ without its text.
+NLopt file @licences/FFMPEG/COPYING.LGPLv2.1
+# cereal's rapidjson headers name the MIT License by its URL only.
+Cereal file @licences/Assimp/nested/contrib/rapidjson/license.txt
+
 # Vendored components whose licence is in a source header.
 deps_src/admesh notice @repo/deps_src/admesh/stl.h
 deps_src/admesh file @licences/FFMPEG/COPYING.GPLv2

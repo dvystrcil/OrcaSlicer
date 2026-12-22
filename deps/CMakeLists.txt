@@ -505,6 +505,14 @@ if (LINUX AND NOT FLATPAK)
         src/StepFile/FlexLexer.h)
     # libnoise has no licence file; its headers carry the LGPL-2.1+ notice.
     set(DEP_LICENCE_NOTICES_libnoise src/basictypes.h)
+    # Code inside a dependency that has its notice only in a header. Nested licence files
+    # need no entry: licence_texts.cmake finds them.
+    set(DEP_LICENCE_NOTICES_Assimp contrib/Open3DGC/o3dgcCommon.h contrib/unzip/unzip.h
+        contrib/unzip/unzip.c contrib/unzip/crypt.h)
+    set(DEP_LICENCE_NOTICES_Cereal include/cereal/external/base64.hpp
+        include/cereal/external/rapidjson/rapidjson.h)
+    # "Licenses and Acknowledgements for Incorporated Software": libmpdec, expat and others.
+    set(DEP_LICENCE_FILES_python3 Doc/license.rst)
 
     set(_licence_root "${DESTDIR}share/licenses")
     set(_deps_built "")
