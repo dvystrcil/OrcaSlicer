@@ -195,7 +195,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: .github/qfs-release-notes.md
+          sparse-checkout: |
+            .github/qfs-release-notes.md
+            scripts/appimage_licences.py
           sparse-checkout-cone-mode: false
       # build_orca.yml names the artifact OrcaSlicer_Linux_ubuntu_2404_V<version>
       # on a push (the release-tag job checked <version> against version.inc).
@@ -231,12 +233,25 @@ jobs:
             exit 1
           fi
           ls -l dist
+      # libmspack is LGPL-2.1 and comes from an Ubuntu package, so its source is not in
+      # the tag. Attach the source package of the version this AppImage holds.
+      - name: Fetch the libmspack source
+        shell: bash
+        run: |
+          set -euo pipefail
+          appimage="$PWD/dist/QFS-$QFS_VERSION-x86_64.AppImage"
+          mkdir -p unpacked
+          ( cd unpacked && env -u GH_TOKEN "$appimage" --appimage-extract 'share/licenses/SYSTEM-PACKAGES.txt' >/dev/null )
+          python3 scripts/appimage_licences.py fetch-source --out dist/source \
+            --packages unpacked/squashfs-root/share/licenses/SYSTEM-PACKAGES.txt libmspack
+          ls -l dist/source
       - name: Create the draft release
         shell: bash
         run: |
           set -euo pipefail
           appimage="QFS-$QFS_VERSION-x86_64.AppImage"
           title="QFS $QFS_VERSION"
+          assets=("dist/$appimage" "dist/$appimage.sha256" dist/source/libmspack_*)
           extra=()
           if [ "$ON_BASELINE" != "true" ]; then
             title="TEST $title (not on baseline-2.5.0)"
@@ -245,7 +260,7 @@ jobs:
           # --draft is the whole point: nothing here can make a public release.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "$title" --notes-file dist/notes.md "${extra[@]}" \
-            "dist/$appimage" "dist/$appimage.sha256"
+            "${assets[@]}"
           # Check what was created. List, because the by-tag endpoint hides drafts.
           # shellcheck disable=SC2016
           mapfile -t ids < <(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
@@ -259,8 +274,8 @@ jobs:
             echo "::error::the release for $TAG is not a draft"
             exit 1
           fi
-          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/${ids[0]}" --jq '.assets | length')" -ne 2 ]; then
-            echo "::error::the draft does not have both assets"
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/${ids[0]}" --jq '.assets | length')" -ne "${#assets[@]}" ]; then
+            echo "::error::the draft does not have all ${#assets[@]} assets"
             exit 1
           fi
           echo "DRAFT-RELEASE-OK $TAG"

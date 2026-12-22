@@ -4,6 +4,7 @@
 Run from the repo root:  python3 -m unittest discover -s scripts/tests -v
 """
 
+import hashlib
 import os
 import re
 import shutil
@@ -12,11 +13,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent.parent
 TOOL = REPO / "scripts" / "appimage_licences.py"
 # The step every deps/ ExternalProject runs after it installs (deps/CMakeLists.txt).
 INSTALL_LICENCES = REPO / "deps" / "licence_texts.cmake"
+sys.path.insert(0, str(TOOL.parent))
+import appimage_licences  # noqa: E402
 
 
 def write(path: Path, text: str = "text\n") -> Path:
@@ -476,6 +480,128 @@ class AppImageLicencesTest(unittest.TestCase):
         readme = (self.fx.appdir / "share" / "licenses" / "README.txt").read_text()
         self.assertIn("Open CASCADE Technology", readme)
 
+    def asset(self, rel: str) -> Path:
+        return write(self.fx.appdir / rel, "data\n")
+
+    def test_font_without_a_licence_source_fails_the_check(self):
+        self.asset("resources/fonts/Mystery-Regular.ttf")
+        self.assert_green(self.fx.collect())
+        result = self.fx.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("resources/fonts/Mystery-Regular.ttf", result.stdout)
+
+    def test_web_library_without_a_licence_source_fails_the_check(self):
+        self.asset("resources/web/include/mystery/mystery.min.js")
+        self.assert_green(self.fx.collect())
+        result = self.fx.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("resources/web/include/mystery/mystery.min.js", result.stdout)
+
+    def test_asset_added_after_collect_fails_the_check(self):
+        self.assert_green(self.fx.collect())
+        self.asset("resources/fonts/Late.otf")
+        self.assertEqual(self.fx.check().returncode, 1)
+
+    def test_path_rule_maps_a_font_to_a_component_that_needs_a_licence(self):
+        self.asset("resources/fonts/Some-Bold.ttf")
+        self.asset("resources/fonts/Some_OFL.txt")  # a licence text is not an asset
+        self.fx.source("fonts/Some path resources/fonts/Some-*")
+        self.assert_green(self.fx.collect())
+        result = self.fx.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("fonts/Some (", result.stdout)
+        write(self.fx.repo / "resources/fonts/Some_OFL.txt")
+        self.fx.source("fonts/Some file @repo/resources/fonts/Some_OFL.txt")
+        self.assert_green(self.fx.collect())
+        self.assert_green(self.fx.check())
+
+    def test_every_font_and_web_library_in_the_repo_has_a_licence_source(self):
+        """The real sources.txt and allowlist cover the real resources/."""
+        for d in ("resources/fonts", "resources/web/include"):
+            shutil.copytree(REPO / d, self.fx.appdir / d)
+        config = Path("scripts") / "appimage_licences"
+        rules = [line for line in (REPO / config / "sources.txt").read_text().splitlines()
+                 if re.match(r"(fonts|web)/|QualityFirstSlicer ", line)]
+        self.assertTrue(rules)
+        for line in rules:
+            self.fx.source(line)
+            _, kind, arg = line.split(None, 2)
+            if kind in ("file", "notice"):
+                rel = arg.removeprefix("@repo/")
+                (self.fx.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPO / rel, self.fx.repo / rel)
+        for line in (REPO / config / "allowlist.txt").read_text().splitlines():
+            if line.startswith(("fonts/", "web/")):
+                self.fx.allow(line)
+        self.assert_green(self.fx.collect())
+        self.assert_green(self.fx.check())
+
+    def test_harmonyos_sans_files_are_the_unmodified_originals(self):
+        """The font licence allows only unmodified copies; upstream OrcaSlicer edits them."""
+        originals = {  # openharmony/resources, commit a52632e5d3901cc860b87fe923142077de194b42
+            "Regular": "2deabf97eaf17958dc24746b922779d9913008526daf1c853903547505a8f9ca",
+            "Bold": "9aa37f5edd6bf15af8b8b1655b8455753cd61abaf5d53454d4966261923b6c61",
+        }
+        for style, digest in originals.items():
+            font = REPO / "resources" / "fonts" / f"HarmonyOS_Sans_SC_{style}.ttf"
+            self.assertEqual(hashlib.sha256(font.read_bytes()).hexdigest(), digest, font.name)
+
+    def test_use_of_harmonyos_sans_is_stated(self):
+        self.assert_green(self.fx.collect())
+        for path in (self.fx.appdir / "share" / "licenses" / "README.txt",
+                     REPO / ".github" / "qfs-release-notes.md",
+                     REPO / "src" / "slic3r" / "GUI" / "AboutDialog.cpp"):
+            self.assertIn("HarmonyOS Sans Fonts", path.read_text(), path.name)
+
+    def test_uv_crate_licences_are_for_the_bundled_uv(self):
+        version = re.search(r'set\(ORCA_UV_VERSION "([^"]+)"\)',
+                            (REPO / "CMakeLists.txt").read_text()).group(1)
+        with (REPO / "scripts/appimage_licences/texts/uv/RUST-CRATES.txt").open() as f:
+            self.assertIn(f"Rust crates in uv {version},", f.readline())
+
+
+class SourcePackageTest(unittest.TestCase):
+    """fetch-source: download the source package that a system library was built from."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.out = self.root / "out"
+        write(self.root / "SYSTEM-PACKAGES.txt",
+              "libmspack0t64\tlibmspack\t0.11-1.1\thttps://launchpad.net/x\n"
+              "zlib1g\tzlib\t1:1.3\thttps://launchpad.net/y\n")
+        tar = b"tarball"
+        self.files = {
+            "libmspack_0.11.orig.tar.xz": tar,
+            "libmspack_0.11-1.1.dsc": (
+                "Source: libmspack\nChecksums-Sha1:\n aaaa 7 libmspack_0.11.orig.tar.xz\n"
+                f"Checksums-Sha256:\n {hashlib.sha256(tar).hexdigest()} 7 "
+                "libmspack_0.11.orig.tar.xz\nFiles:\n bbbb 7 libmspack_0.11.orig.tar.xz\n"
+            ).encode()}
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def fetch(self, name="libmspack"):
+        def download(url):
+            self.assertIn("/libmspack/0.11-1.1/", url)
+            return self.files[url.rsplit("/", 1)[1]]
+        with mock.patch.object(appimage_licences, "download", download):
+            appimage_licences.fetch_source(self.root / "SYSTEM-PACKAGES.txt", name, self.out)
+
+    def test_all_files_of_the_exact_version_are_downloaded(self):
+        self.fetch()
+        self.assertEqual({p.name: p.read_bytes() for p in self.out.iterdir()}, self.files)
+
+    def test_wrong_checksum_is_an_error(self):
+        self.files["libmspack_0.11.orig.tar.xz"] = b"altered"
+        with self.assertRaises(SystemExit):
+            self.fetch()
+
+    def test_package_that_is_not_bundled_is_an_error(self):
+        with self.assertRaises(SystemExit):
+            self.fetch("libother")
+
 
 class ReleaseNotesTest(unittest.TestCase):
     def test_source_statement_covers_system_libraries_and_uv(self):
@@ -484,6 +610,12 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertNotIn("source of every bundled library is in the same tag", notes)
         self.assertIn("SYSTEM-PACKAGES.txt", notes)
         self.assertIn("astral-sh/uv", notes)
+
+    def test_release_attaches_the_libmspack_source(self):
+        """libmspack is LGPL: its source goes with the release, not only as a link."""
+        workflow = (REPO / ".github" / "workflows" / "qfs-release.yml").read_text()
+        self.assertRegex(workflow, r"(?s)fetch-source .{0,200}libmspack")
+        self.assertIn("libmspack", (REPO / ".github" / "qfs-release-notes.md").read_text())
 
 
 if __name__ == "__main__":

@@ -11,12 +11,16 @@ collect  Fill <appdir>/share/licenses/ at build time:
            <debian-package>/copyright       for each system library bundled_dependency_closure copied,
                                             and each static system library the app build links
          plus the extra sources in scripts/appimage_licences/sources.txt, and
-         BUNDLED-LIBRARIES.txt, which names the component of every bundled ELF file, and
+         BUNDLED-LIBRARIES.txt, which names the component of every bundled ELF file, font and
+         file in resources/web/include/, and
          SYSTEM-PACKAGES.txt, which names the source package of every system library.
 
 check    Fail when a component has no licence file under share/licenses/, unless it is on
          scripts/appimage_licences/allowlist.txt with a reason. Takes the AppDir or the
          final .AppImage (which it extracts), so it also sees what a repack changed.
+
+fetch-source  Download the source package a bundled system library was built from, in the exact
+         version SYSTEM-PACKAGES.txt names. The release attaches it for LGPL libraries.
 
 The expected components come from the repo and the deps build tree, not from what was
 collected, so a component the collector skipped shows up as missing. The check needs one
@@ -27,12 +31,16 @@ linked as -l<name> is not seen.
 
 import argparse
 import fnmatch
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 QFS = "QualityFirstSlicer"
@@ -51,6 +59,9 @@ SKIP_DIRS = re.compile(r"(tests?|testing|testdata|samples?|examples?|demos?|benc
 NOT_TEXT = {f".{e}" for e in ("py pl pm sh js css h hh hpp hxx c cc cpp cxx cs java in cmake xml "
                               "xsl html adoc qbk rtf png jpg jpeg svg gif ico").split()}
 UNRESOLVED = "?"
+# Folders of third-party fonts and JavaScript, where every file needs a component.
+ASSET_DIRS = (Path("resources") / "fonts", Path("resources") / "web" / "include")
+LAUNCHPAD_FILES = "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles"
 
 README = """\
 Licences of Quality-First Slicer (QFS) and the components bundled in this AppImage.
@@ -62,14 +73,20 @@ deps_src/<name>/     components vendored in the QFS source tree.
 <name>/nested/       other projects whose source is inside that component. Some of these
                      texts are for code that this build does not use. A text identical
                      to another one of the same component is not repeated.
-BUNDLED-LIBRARIES.txt names the component of every shared library in lib/, and of every
-                     system library linked into the program ("static:").
+fonts/<name>/        fonts in resources/fonts/.
+web/<name>/          JavaScript libraries in resources/web/include/.
+BUNDLED-LIBRARIES.txt names the component of every shared library in lib/, of every system
+                     library linked into the program ("static:"), and of every font and
+                     web library.
 SYSTEM-PACKAGES.txt  names the package, source package, source version and source page of
                      every library that comes from the build system's Linux distribution.
 
 This software makes use of facilities provided by the Open CASCADE Technology software
 (OCCT, https://dev.opencascade.org), used under the GNU LGPL 2.1 with the Open CASCADE
 exception; see OCCT/.
+
+HarmonyOS Sans Fonts are used in this software. Copyright 2021 Huawei Device Co., Ltd.; see
+fonts/HarmonyOS_Sans/. The font files are unmodified.
 
 The source of QFS and of the libraries built by deps/ and deps_src/ is the release tag of
 https://github.com/dvystrcil/OrcaSlicer that the AppImage was built from. The source of the
@@ -341,7 +358,7 @@ def collect(args):
                       file=sys.stderr)
             lines.append(f"{rel}\t{component}")
     listed = {line.partition("\t")[0] for line in lines}
-    for rel in bundled_elf_files(appdir):
+    for rel in (*bundled_elf_files(appdir), *bundled_assets(appdir)):
         component = next((c for g, c in path_rules if fnmatch.fnmatchcase(rel, g)), None)
         if rel not in listed and component:
             lines.append(f"{rel}\t{component}")
@@ -375,6 +392,14 @@ def bundled_elf_files(appdir: Path):
                 yield str(rel_root / f)
 
 
+def bundled_assets(appdir: Path):
+    """Every font and web library file; the licence texts beside them are not assets."""
+    for folder in ASSET_DIRS:
+        for p in sorted((appdir / folder).rglob("*")):
+            if p.is_file() and p.suffix.lower() != ".txt" and not is_licence_name(p.name):
+                yield str(p.relative_to(appdir))
+
+
 def has_licence(directory: Path) -> bool:
     """A licence of the component itself: one nested in its source does not count."""
     return directory.is_dir() and any(p.is_file() and p.stat().st_size > 0
@@ -403,11 +428,11 @@ def check_appdir(appdir: Path, repo: Path, deps_build: Path, build_dir: Path) ->
             rel, _, component = line.partition("\t")
             manifest[rel] = component
     static = [STATIC + lib for lib in static_system_libs(build_dir, deps_build, repo)]
-    for rel in [*sorted(bundled_elf_files(appdir)), *static]:
+    for rel in [*sorted(bundled_elf_files(appdir)), *bundled_assets(appdir), *static]:
         component = manifest.get(rel)
         if component is None or component == UNRESOLVED:
             if rel not in allow:
-                missing.append(f"{rel} (bundled library with no licence source)")
+                missing.append(f"{rel} (bundled file with no licence source)")
             continue
         expected.setdefault(component, f"source of {rel}")
 
@@ -445,6 +470,42 @@ def check(args):
         return check_appdir(Path(tmp) / "squashfs-root", repo, deps_build, args.build_dir)
 
 
+def download(url: str) -> bytes:
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as reply:
+                return reply.read()
+        except OSError as e:
+            if attempt == 4:
+                fail(f"cannot download {url}: {e}")
+            time.sleep(5 * 2 ** attempt)
+
+
+def fetch_source(packages: Path, name: str, out: Path):
+    """Write the .dsc and the files it lists, checked against the SHA-256 sums in it."""
+    versions = {f[2] for f in (line.split("\t") for line in packages.read_text().splitlines())
+                if f[1] == name}
+    if len(versions) != 1:
+        fail(f"{packages} names {len(versions)} versions of source package {name}, expected 1")
+    version = versions.pop()
+    base = f"{LAUNCHPAD_FILES}/{name}/{urllib.parse.quote(version)}"
+    # File names leave out the epoch.
+    dsc_name = f"{name}_{version.partition(':')[2] or version}.dsc"
+    dsc = download(f"{base}/{urllib.parse.quote(dsc_name)}")
+    section = re.search(r"^Checksums-Sha256:[^\n]*\n((?: .*\n)+)", dsc.decode(), re.MULTILINE)
+    if not section:
+        fail(f"{dsc_name} has no SHA-256 sums")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / dsc_name).write_bytes(dsc)
+    for line in section.group(1).splitlines():
+        digest, _, file_name = line.split()
+        data = download(f"{base}/{urllib.parse.quote(file_name)}")
+        if hashlib.sha256(data).hexdigest() != digest:
+            fail(f"SHA-256 of {file_name} is not the one in {dsc_name}")
+        (out / file_name).write_bytes(data)
+    print(f"appimage_licences: source of {name} {version} in {out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -460,7 +521,14 @@ def main():
     k.add_argument("--deps-build", type=Path, required=True)
     k.add_argument("--build-dir", type=Path, required=True, help="CMake build tree of the app")
     k.add_argument("target", type=Path, help="AppDir or .AppImage")
+    f = sub.add_parser("fetch-source")
+    f.add_argument("--packages", type=Path, required=True, help=f"the AppImage's {SYSTEM_PACKAGES}")
+    f.add_argument("--out", type=Path, required=True)
+    f.add_argument("name", help="source package name")
     args = ap.parse_args()
+    if args.cmd == "fetch-source":
+        fetch_source(args.packages, args.name, args.out)
+        return 0
     if args.cmd == "collect":
         collect(args)
         return 0
