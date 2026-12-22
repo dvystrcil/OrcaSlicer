@@ -1,0 +1,53 @@
+# Licence sources that scripts/appimage_licences.py cannot find by name at the root of a
+# source tree. One per line:  <component> <kind> <path-or-glob>
+#   file    copy this file into share/licenses/<component>/
+#   notice  copy the comment block this source file starts with, as <file>.notice.txt
+#   so      bundled shared libraries built by deps/ whose file name matches the glob
+#           belong to <component>
+#   path    bundled ELF files whose path in the AppDir matches the glob belong to <component>
+# Paths start with @licences/ (share/licenses of the deps install tree), @deps/ (the deps
+# build tree) or @repo/ (the repo root).
+
+# deps/ licence texts, OCCT's delabella and Gay/Lucent notices, wxWidgets' docs/ and
+# libnoise's header notice are installed by the deps build (deps/CMakeLists.txt,
+# deps/licence_texts.cmake). The lines here add texts a dep refers to but lacks.
+
+# wxInspector's README: "wxWindows License (same as wxWidgets)".
+wxInspector file @licences/wxWidgets/licence.txt
+wxInspector file @licences/wxWidgets/lgpl.txt
+# libnoise (LGPL-2.1+): the archive has no licence file.
+libnoise file @licences/FFMPEG/COPYING.LGPLv2.1
+
+# Vendored components whose licence is in a source header.
+deps_src/admesh notice @repo/deps_src/admesh/stl.h
+deps_src/admesh file @licences/FFMPEG/COPYING.GPLv2
+deps_src/ankerl notice @repo/deps_src/ankerl/unordered_dense.h
+deps_src/clipper2 notice @repo/deps_src/clipper2/Clipper2Lib/include/clipper2/clipper.h
+deps_src/clipper2 file @licences/Boost/LICENSE_1_0.txt
+deps_src/fast_float notice @repo/deps_src/fast_float/fast_float.h
+deps_src/glu-libtess notice @repo/deps_src/glu-libtess/src/tess.c
+deps_src/hidapi notice @repo/deps_src/hidapi/include/hidapi.h
+deps_src/libigl notice @repo/deps_src/libigl/igl/igl_inline.h
+deps_src/libigl file @licences/Eigen/COPYING.MPL2
+deps_src/nanosvg notice @repo/deps_src/nanosvg/nanosvg.h
+deps_src/nlohmann notice @repo/deps_src/nlohmann/json.hpp
+deps_src/qoi notice @repo/deps_src/qoi/qoi.h
+deps_src/semver notice @repo/deps_src/semver/semver.h
+deps_src/Shiny notice @repo/deps_src/Shiny/Shiny.h
+deps_src/stb_dxt notice @repo/deps_src/stb_dxt/stb_dxt.h
+
+# Shared libraries built by deps/ and copied into lib/orca-runtime.
+FFMPEG so libav*
+FFMPEG so libsw*
+FFMPEG so libpostproc*
+python3 so libpython*
+
+# uv (MIT OR Apache-2.0): the pinned release archive holds only the executables, so the
+# texts are kept in the repo, taken from the astral-sh/uv tag ORCA_UV_VERSION names.
+uv file @repo/scripts/appimage_licences/texts/uv/LICENSE-MIT
+uv file @repo/scripts/appimage_licences/texts/uv/LICENSE-APACHE
+uv path resources/tools/uv/*
+
+# The CPython runtime staged in lib/python/ comes from the python3 dep; libpython is
+# bundled from there into lib/orca-runtime.
+python3 path lib/python/*
