@@ -5,6 +5,7 @@ Run from the repo root:  python3 -m unittest discover -s scripts/tests -v
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -191,6 +192,16 @@ class AppImageLicencesTest(unittest.TestCase):
         text = notice.read_text()
         self.assertIn("Copyright (C) 2018 GUMIX", text)
         self.assertNotIn("int code", text)
+
+    def test_deps_build_ships_every_notice_occt_compiles_in(self):
+        """OCCT 7.6.1 sources under their own notice that end up in the app binary."""
+        cmake = (REPO / "deps" / "CMakeLists.txt").read_text()
+        listed = re.search(r"set\(DEP_LICENCE_NOTICES_OCCT\s+([^)]*)\)", cmake).group(1).split()
+        self.assertEqual(sorted(listed), [
+            "src/BRepMesh/delabella.cpp",      # MIT
+            "src/Standard/Standard_Strtod.cxx",  # Gay/Lucent
+            "src/StepFile/FlexLexer.h",        # BSD-style, UC Regents
+        ])
 
     def test_notice_handles_line_comments_followed_by_a_block(self):
         d = self.fx.vendored("stb_dxt")

@@ -499,8 +499,10 @@ add_custom_target(deps ALL DEPENDS ${_dep_list})
 if (LINUX AND NOT FLATPAK)
     set(DEP_LICENCE_FILES_wxWidgets docs/licence.txt docs/lgpl.txt docs/gpl.txt)
     set(DEP_LICENCE_FILES_wxInspector README.md)
-    # OCCT 7.6.1 compiles in delabella (MIT, TKMesh) and David M. Gay's strtod (TKernel).
-    set(DEP_LICENCE_NOTICES_OCCT src/BRepMesh/delabella.cpp src/Standard/Standard_Strtod.cxx)
+    # OCCT 7.6.1 compiles in delabella (MIT, TKMesh), David M. Gay's strtod (TKernel) and
+    # flex's lexer class (BSD-style, UC Regents, the STEP reader).
+    set(DEP_LICENCE_NOTICES_OCCT src/BRepMesh/delabella.cpp src/Standard/Standard_Strtod.cxx
+        src/StepFile/FlexLexer.h)
     # libnoise has no licence file; its headers carry the LGPL-2.1+ notice.
     set(DEP_LICENCE_NOTICES_libnoise src/basictypes.h)
 
