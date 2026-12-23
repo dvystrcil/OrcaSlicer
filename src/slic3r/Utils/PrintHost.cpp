@@ -2,8 +2,11 @@
 
 #include "libslic3r/Config.hpp"
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <boost/algorithm/string/predicate.hpp>
 #include "slic3r/GUI/Gizmos/GLGizmoBase.hpp"
+#include <charconv>
 #include <cstddef>
 #include <boost/filesystem/path.hpp>
 #include <utility>
@@ -183,6 +186,60 @@ std::string moonraker_error_reason(const std::string &body)
     return msg + " (" + tb.substr(begin, end + 1 - begin) + ")";
 }
 
+// The number in a Python exception line such as "OSError: [Errno 28] No space left on device", 0 for any other line.
+// Only the text right after the exception type counts, because file names later in the line can contain anything.
+int os_error_number(std::string_view line)
+{
+    constexpr std::string_view marker = ": [Errno ";
+    const auto pos = line.find(marker);
+    if (pos == std::string_view::npos || pos == 0 || line.substr(0, pos).find_first_of(" \t'\"") != std::string_view::npos)
+        return 0;
+    const char *first = line.data() + pos + marker.size();
+    const char *last  = line.data() + line.size();
+    int number = 0;
+    const auto [end, ec] = std::from_chars(first, last, number);
+    return ec == std::errc() && end != last && *end == ']' ? number : 0;
+}
+
+// Moonraker answers every failure to store an upload with the same "Unable to save file", so only the OS error in the
+// traceback tells them apart. Returns what went wrong and what to do about it, or empty when that is not certain.
+wxString moonraker_save_failure_cause(const std::string &body, const std::string &reason)
+{
+    if (!boost::algorithm::ends_with(reason, "(Unable to save file)"))
+        return {};
+
+    // The last OS error is the one that stopped the save. An earlier one, usually 18 (cross-device link), only made
+    // Python copy the file instead of renaming it.
+    const auto root = nlohmann::json::parse(body);
+    std::istringstream traceback(root["error"]["traceback"].get<std::string>());
+    std::string line, cause;
+    int number = 0;
+    while (std::getline(traceback, line))
+        if (const int n = os_error_number(line); n != 0) {
+            number = n;
+            cause  = line;
+        }
+
+    // The numbers are Linux errno values, whatever system this runs on.
+    switch (number) {
+    case 28: // ENOSPC
+        return _L("The printer's storage is full. Delete old G-code files from the printer and try again.");
+    case 13: // EACCES
+        return _L("The printer's software is not allowed to write to its G-code folder. Check the owner and permissions of that folder on the printer.");
+    case 30: // EROFS
+        return _L("The printer's storage is read-only. Check the printer's SD card or disk: it may be failing or mounted as read-only.");
+    case 2: // ENOENT
+        // Moonraker's own temporary file can be the missing one, which says nothing about the destination.
+        if (boost::algorithm::ends_with(cause, ".mru'"))
+            return {};
+        return _L("The folder for this file does not exist on the printer. Check that the printer's G-code storage is connected.");
+    case 36: // ENAMETOOLONG
+        return _L("The file name is too long for the printer. Use a shorter name and try again.");
+    default:
+        return {};
+    }
+}
+
 } // namespace
 
 int PrintHost::get_err_code_from_body(const std::string &body)
@@ -204,7 +261,9 @@ wxString PrintHost::format_error(const std::string &body, const std::string &err
     if (status != 0) {
         const std::string reason = moonraker_error_reason(body);
         auto wxbody = wxString::FromUTF8(reason.empty() ? body : reason);
-        return wxString::Format("HTTP %u: %s", status, wxbody);
+        const wxString server_error = wxString::Format("HTTP %u: %s", status, wxbody);
+        const wxString cause        = moonraker_save_failure_cause(body, reason);
+        return cause.empty() ? server_error : cause + "\n\n" + server_error;
     } else {
         if (error.find("curl:Timeout was reached") != std::string::npos) {
             return timed_out_message();
