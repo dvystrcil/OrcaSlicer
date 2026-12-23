@@ -7,7 +7,13 @@
 #include <boost/algorithm/string/predicate.hpp>
 #include "slic3r/GUI/Gizmos/GLGizmoBase.hpp"
 #include <charconv>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <optional>
 #include <boost/filesystem/path.hpp>
 #include <utility>
 #include <memory>
@@ -41,6 +47,7 @@
 #include "ESP3D.hpp"
 #include "CrealityPrint.hpp"
 #include "../GUI/PrintHostDialogs.hpp"
+#include "../GUI/format.hpp"
 #include "../GUI/MainFrame.hpp"
 #include "slic3r/plugin/PluginManager.hpp"
 #include "Obico.hpp"
@@ -276,6 +283,94 @@ wxString PrintHost::format_error(const std::string &body, const std::string &err
             return wxString::FromUTF8(error.data());
         }
     }
+}
+
+std::optional<std::uint64_t> PrintHost::free_space_from_body(const std::string &body)
+{
+    const auto root   = nlohmann::json::parse(body, nullptr, false);
+    const auto result = root.find("result");
+    if (result == root.end() || !result->is_object())
+        return std::nullopt;
+    const auto usage = result->find("disk_usage");
+    if (usage == result->end() || !usage->is_object())
+        return std::nullopt;
+    const auto free = usage->find("free");
+    if (free == usage->end() || !free->is_number_unsigned())
+        return std::nullopt;
+    return free->get<std::uint64_t>();
+}
+
+std::optional<std::uint64_t> PrintHost::fetch_moonraker_free_space(Http &http)
+{
+    std::optional<std::uint64_t> bytes;
+    http.timeout_connect(5)
+        .timeout_max(10)
+        .on_error([](std::string body, std::string error, unsigned status) {
+            // Normal for a server that is not Moonraker, so it is not a warning.
+            BOOST_LOG_TRIVIAL(info) << "PrintHost: no free space reported: " << error << ", HTTP " << status;
+        })
+        .on_complete([&bytes](std::string body, unsigned) { bytes = free_space_from_body(body); })
+        .perform_sync();
+    return bytes;
+}
+
+wxString PrintHost::upload_too_large_message(std::uint64_t file_size, std::uint64_t free_space)
+{
+    if (file_size <= free_space)
+        return {};
+
+    // The needed size is rounded up and the free space down, so that they never read as equal.
+    const bool          in_mb = file_size >= 1000000;
+    const std::uint64_t tenth = in_mb ? 100000 : 100;
+    const auto text = [in_mb](std::uint64_t tenths) {
+        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + (in_mb ? " MB" : " KB");
+    };
+    // TRN %1% and %2% are sizes with their unit, for example "48.0 MB".
+    return GUI::format_wxstr(_L("This file needs %1%, but the printer has only %2% free. Delete old G-code files from the printer and try again."),
+                             text((file_size + tenth - 1) / tenth), text(free_space / tenth));
+}
+
+struct PrintHostFreeSpace::State
+{
+    std::mutex                                          mutex;
+    std::condition_variable                             answered;
+    std::map<std::string, std::optional<std::uint64_t>> answers;
+    bool                                                finished{false};
+};
+
+PrintHostFreeSpace::PrintHostFreeSpace(std::shared_ptr<const PrintHost> host, std::vector<std::string> storages)
+    : m_state(std::make_shared<State>())
+{
+    std::thread([state = m_state, host = std::move(host), storages = std::move(storages)]() {
+        for (const std::string &storage : storages) {
+            std::optional<std::uint64_t> bytes;
+            try {
+                if (host)
+                    bytes = host->get_free_space(storage);
+            } catch (const std::exception &ex) {
+                BOOST_LOG_TRIVIAL(warning) << "PrintHost: could not get the free space: " << ex.what();
+            }
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->answers[storage] = bytes;
+            }
+            state->answered.notify_all();
+        }
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->finished = true;
+        }
+        state->answered.notify_all();
+    }).detach();
+}
+
+std::optional<std::uint64_t> PrintHostFreeSpace::get(const std::string &storage, std::chrono::milliseconds wait) const
+{
+    std::unique_lock<std::mutex> lock(m_state->mutex);
+    const auto answered = [this, &storage] { return m_state->answers.count(storage) > 0 || m_state->finished; };
+    m_state->answered.wait_for(lock, wait, answered);
+    const auto it = m_state->answers.find(storage);
+    return it == m_state->answers.end() ? std::nullopt : it->second;
 }
 
 wxString PrintHost::timed_out_message()

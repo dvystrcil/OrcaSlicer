@@ -938,6 +938,7 @@ add_custom_target(git_commit_hash_header
     COMMAND ${CMAKE_COMMAND}
         "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
         "-DOUT_FILE=${_git_commit_hash_header}"
+        "-DORCA_VERSION=${SoftFever_VERSION}"
         -P "${CMAKE_CURRENT_LIST_DIR}/GitCommitHash.cmake"
     COMMENT "Resolving the git commit hash")
 add_dependencies(libslic3r_gui git_commit_hash_header)
