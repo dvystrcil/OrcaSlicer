@@ -1,6 +1,8 @@
 #ifndef slic3r_OctoPrint_hpp_
 #define slic3r_OctoPrint_hpp_
 
+#include <cstdint>
+#include <optional>
 #include <boost/optional/optional.hpp>
 #include <string>
 #include <wx/string.h>
@@ -30,6 +32,7 @@ public:
     wxString get_test_failed_msg (wxString &msg) const override;
     bool upload(PrintHostUpload upload_data, ProgressFn prorgess_fn, ErrorFn error_fn, InfoFn info_fn) const override;
     bool has_auto_discovery() const override { return true; }
+    std::optional<std::uint64_t> get_free_space(const std::string &storage) const override;
     bool can_test() const override { return true; }
     PrintHostPostUploadActions get_post_upload_actions() const override { return PrintHostPostUploadAction::StartPrint; }
     std::string get_host() const override { return m_host; }
@@ -71,6 +74,8 @@ public:
     virtual PrintHostPostUploadActions get_post_upload_actions() const override { return PrintHostPostUploadAction::StartPrint; }
 
     // gets possible storage to be uploaded to. This allows different printer to have different storage. F.e. local vs sdcard vs usb.
+    // Not a Moonraker server.
+    std::optional<std::uint64_t> get_free_space(const std::string &) const override { return std::nullopt; }
     bool get_storage(wxArrayString& storage_path, wxArrayString& storage_name) const override;
 protected:
     bool test(wxString& curl_msg) const override;

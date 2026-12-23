@@ -17,6 +17,7 @@
 #include <climits>
 #include <array>
 #include <boost/filesystem/fstream.hpp>
+#include <chrono>
 #include <clocale>
 #include <cstddef>
 #include <algorithm>
@@ -21147,9 +21148,33 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
                                                          storage_paths, storage_names, config->get_bool("open_device_tab_post_upload"));
         }
 
+        // Ask for the free space while the user looks at the dialog. A printer that does not answer costs no time here.
+        std::vector<std::string> storages;
+        for (const wxString& storage : storage_paths)
+            storages.emplace_back(into_u8(storage));
+        if (storages.empty())
+            storages.emplace_back();
+        const PrintHostFreeSpace free_space(std::shared_ptr<const PrintHost>(PrintHost::get_print_host(physical_printer_config)), storages);
+
         pDlg->init();
         if (pDlg->ShowModal() != wxID_OK) {
             return;
+        }
+
+        // Post-processing scripts and the 3mf packing run later and can still change the size, so this compares the G-code.
+        PartPlate* plate = plate_idx == PLATE_ALL_IDX ? get_partplate_list().get_curr_plate() : get_partplate_list().get_plate(resolved_plate_idx);
+        boost::system::error_code ec;
+        const auto gcode_size = !use_3mf && plate != nullptr ? fs::file_size(plate->get_tmp_gcode_path(), ec) : 0;
+        if (!ec && gcode_size > 0) {
+            const auto     free_bytes = free_space.get(pDlg->storage(), std::chrono::milliseconds(500));
+            const wxString warning    = free_bytes ? PrintHost::upload_too_large_message(gcode_size, *free_bytes) : wxString();
+            if (!warning.empty()) {
+                MessageDialog dlg(this, warning, _L("Not enough space on the printer"), wxYES | wxNO | wxICON_WARNING);
+                dlg.SetButtonLabel(wxID_YES, _L("Upload anyway"));
+                dlg.SetButtonLabel(wxID_NO, _L("Cancel"), true);
+                if (dlg.ShowModal() != wxID_YES)
+                    return;
+            }
         }
 
         config->set_bool("open_device_tab_post_upload", pDlg->switch_to_device_tab());
