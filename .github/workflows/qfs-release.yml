@@ -235,13 +235,19 @@ jobs:
           ls -l dist
       # libmspack is LGPL-2.1 and comes from an Ubuntu package, so its source is not in
       # the tag. Attach the source package of the version this AppImage holds.
-      - name: Fetch the libmspack source
+      - name: Check the stamped version and fetch the libmspack source
         shell: bash
         run: |
           set -euo pipefail
           appimage="$PWD/dist/QFS-$QFS_VERSION-x86_64.AppImage"
           mkdir -p unpacked
-          ( cd unpacked && env -u GH_TOKEN "$appimage" --appimage-extract 'share/licenses/SYSTEM-PACKAGES.txt' >/dev/null )
+          ( cd unpacked && env -u GH_TOKEN "$appimage" --appimage-extract 'share/licenses/SYSTEM-PACKAGES.txt' >/dev/null
+            env -u GH_TOKEN "$appimage" --appimage-extract 'bin/orca-slicer' >/dev/null )
+          # The About window shows the version stamped into the program (GitCommitHash.cmake).
+          if ! grep -qF -- "$QFS_VERSION" unpacked/squashfs-root/bin/orca-slicer; then
+            echo "::error::the program in the AppImage does not say it is QFS $QFS_VERSION"
+            exit 1
+          fi
           python3 scripts/appimage_licences.py fetch-source --out dist/source \
             --packages unpacked/squashfs-root/share/licenses/SYSTEM-PACKAGES.txt libmspack
           ls -l dist/source

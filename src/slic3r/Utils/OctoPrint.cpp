@@ -36,6 +36,8 @@
 #include "slic3r/GUI/BonjourDialog.hpp"
 #include <boost/asio/ip/address.hpp>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 
 namespace pt = boost::property_tree;
 
@@ -503,6 +505,17 @@ bool OctoPrint::upload_inner_with_host(PrintHostUpload upload_data, ProgressFn p
 bool OctoPrint::validate_version_text(const boost::optional<std::string> &version_text) const
 {
     return version_text ? boost::starts_with(*version_text, "OctoPrint") : true;
+}
+
+// Moonraker accepts OctoPrint uploads and stores them in its "gcodes" root. A real OctoPrint does not have this endpoint.
+std::optional<std::uint64_t> OctoPrint::get_free_space(const std::string & /*storage*/) const
+{
+    auto http = Http::get(make_url("server/files/directory?path=gcodes"));
+    set_auth(http);
+#ifdef WIN32
+    http.ssl_revoke_best_effort(m_ssl_revoke_best_effort);
+#endif
+    return fetch_moonraker_free_space(http);
 }
 
 void OctoPrint::set_auth(Http &http) const

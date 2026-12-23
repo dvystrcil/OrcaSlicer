@@ -1,6 +1,10 @@
 #include <catch2/catch_all.hpp>
 
+#include <chrono>
+#include <cstdint>
+#include <future>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -44,6 +48,24 @@ class ThrowingPrintHost : public TestPrintHost
 {
 public:
     bool upload(PrintHostUpload, ProgressFn, ErrorFn, InfoFn) const override { throw std::runtime_error("reply could not be read"); }
+};
+
+// Reports 100 free bytes on "usb", and on any other storage only once released.
+class StorageHost : public TestPrintHost
+{
+public:
+    explicit StorageHost(std::shared_future<void> released = {}) : m_released(std::move(released)) {}
+    std::optional<std::uint64_t> get_free_space(const std::string& storage) const override
+    {
+        if (m_released.valid())
+            m_released.wait();
+        if (storage == "broken")
+            throw std::runtime_error("reply could not be read");
+        return storage == "usb" ? std::optional<std::uint64_t>(100) : std::nullopt;
+    }
+
+private:
+    std::shared_future<void> m_released;
 };
 
 struct UploadEvents
@@ -362,6 +384,72 @@ TEST_CASE("Error bodies that are not a Moonraker envelope are left unchanged", "
     SECTION("a transport error with no HTTP status")
     {
         CHECK(format_error("", "curl:Could not connect", 0) == "curl:Could not connect");
+    }
+}
+
+TEST_CASE("Free space is read from Moonraker's directory reply", "[PrintHost][FreeSpace]")
+{
+    CHECK(PrintHost::free_space_from_body(
+              R"({"result":{"dirs":[],"files":[],"disk_usage":{"total":1048576,"used":4096,"free":1044480},"root_info":{"name":"gcodes","permissions":"rw"}}})") ==
+          1044480u);
+    // More than 32 bits, and a full disk.
+    CHECK(PrintHost::free_space_from_body(R"({"result":{"disk_usage":{"free":609766666240}}})") == 609766666240u);
+    CHECK(PrintHost::free_space_from_body(R"({"result":{"disk_usage":{"free":0}}})") == 0u);
+}
+
+TEST_CASE("A reply that does not state the free space gives none", "[PrintHost][FreeSpace]")
+{
+    const std::string body = GENERATE(as<std::string>{}, "", "<html>login</html>", "[]", "null", R"({"result":[]})", R"({"result":{}})",
+                                      R"({"result":{"disk_usage":null}})", R"({"result":{"disk_usage":{"total":5}}})",
+                                      R"({"result":{"disk_usage":{"free":"12"}}})", R"({"result":{"disk_usage":{"free":-1}}})",
+                                      R"JSON({"error":{"code":400,"message":"Invalid root path (nope)"}})JSON");
+    CAPTURE(body);
+    CHECK_FALSE(PrintHost::free_space_from_body(body).has_value());
+}
+
+TEST_CASE("Only a file larger than the free space is warned about", "[PrintHost][FreeSpace]")
+{
+    CHECK(PrintHost::upload_too_large_message(999, 1000).empty());
+    CHECK(PrintHost::upload_too_large_message(1000, 1000).empty());
+    CHECK_FALSE(PrintHost::upload_too_large_message(1001, 1000).empty());
+}
+
+TEST_CASE("The size warning states both sizes and the next step", "[PrintHost][FreeSpace]")
+{
+    using Catch::Matchers::ContainsSubstring;
+
+    const std::string msg = PrintHost::upload_too_large_message(48000000, 12000000).ToStdString();
+    CHECK_THAT(msg, ContainsSubstring("needs 48.0 MB"));
+    CHECK_THAT(msg, ContainsSubstring("only 12.0 MB free"));
+    CHECK_THAT(msg, ContainsSubstring("Delete old G-code files"));
+
+    // Sizes that differ by one byte must not read as equal.
+    const std::string close = PrintHost::upload_too_large_message(12000001, 12000000).ToStdString();
+    CHECK_THAT(close, ContainsSubstring("needs 12.1 MB"));
+    CHECK_THAT(close, ContainsSubstring("only 12.0 MB free"));
+}
+
+TEST_CASE("The free space of each storage is asked for in the background", "[PrintHost][FreeSpace]")
+{
+    using namespace std::chrono_literals;
+
+    SECTION("an answer is matched to its storage")
+    {
+        const PrintHostFreeSpace query(std::make_shared<StorageHost>(), {"broken", "gcodes", "usb"});
+        CHECK(query.get("usb", 10s) == 100u);
+        CHECK_FALSE(query.get("gcodes", 10s).has_value());
+        CHECK_FALSE(query.get("broken", 10s).has_value());
+        CHECK_FALSE(query.get("not asked for", 10s).has_value());
+    }
+
+    SECTION("a host that does not answer in time counts as unknown, and its late answer is harmless")
+    {
+        std::promise<void> release;
+        {
+            const PrintHostFreeSpace query(std::make_shared<StorageHost>(release.get_future().share()), {"usb"});
+            CHECK_FALSE(query.get("usb", 10ms).has_value());
+        }
+        release.set_value();
     }
 }
 

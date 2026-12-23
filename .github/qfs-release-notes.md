@@ -22,6 +22,9 @@ This release is for **Linux x86_64 only**. There are no Windows, macOS or ARM bu
   3. Click "Use". QFS reloads the login page from your server.
   4. Sign in.
   To go back to OrcaCloud, click "Reset to OrcaCloud". Preset sync needs stealth mode off.
+- **Clearer upload errors for Klipper printers.** When Moonraker cannot save an uploaded file, QFS names the cause and what to do: the printer's storage is full or read-only, a folder is missing, the permissions are wrong, or the file name is too long. The server's own message stays below it.
+- **A warning before an upload that does not fit.** QFS asks a Klipper printer (Moonraker) for its free space before it uploads. If the G-code file is larger, QFS shows both sizes and lets you cancel or upload anyway. A printer that does not report its free space gets the upload as before.
+- **Its own name in the About window.** Help → About shows the QFS version, says that QFS is a modified version of OrcaSlicer, and links to the place to report QFS problems.
 - **A fix for a CLI crash.** The command line no longer crashes (segmentation fault) on a project whose presets leave out the filament diameter.
 
 ## Configuration folder
