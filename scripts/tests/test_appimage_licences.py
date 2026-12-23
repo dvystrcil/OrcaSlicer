@@ -536,13 +536,32 @@ class AppImageLicencesTest(unittest.TestCase):
         self.assert_green(self.fx.collect())
         self.assert_green(self.fx.check())
 
+    def test_file_that_differs_from_its_pinned_sum_fails_the_check(self):
+        font = self.asset("resources/fonts/Some-Bold.ttf")
+        write(self.fx.repo / "OFL.txt")
+        self.fx.source("fonts/Some path resources/fonts/Some-*")
+        self.fx.source("fonts/Some file @repo/OFL.txt")
+        digest = hashlib.sha256(font.read_bytes()).hexdigest()
+        self.fx.source(f"fonts/Some sha256 {digest} resources/fonts/Some-Bold.ttf")
+        self.assert_green(self.fx.collect())
+        self.assert_green(self.fx.check())
+        font.write_text("modified\n")
+        result = self.fx.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("resources/fonts/Some-Bold.ttf", result.stdout)
+        font.unlink()
+        self.assertEqual(self.fx.check().returncode, 1)
+
     def test_harmonyos_sans_files_are_the_unmodified_originals(self):
         """The font licence allows only unmodified copies; upstream OrcaSlicer edits them."""
         originals = {  # openharmony/resources, commit a52632e5d3901cc860b87fe923142077de194b42
             "Regular": "2deabf97eaf17958dc24746b922779d9913008526daf1c853903547505a8f9ca",
             "Bold": "9aa37f5edd6bf15af8b8b1655b8455753cd61abaf5d53454d4966261923b6c61",
         }
+        sources = (REPO / "scripts" / "appimage_licences" / "sources.txt").read_text()
         for style, digest in originals.items():
+            # CI does not run these tests, so the check of the AppImage pins the files too.
+            self.assertIn(f"sha256 {digest} resources/fonts/HarmonyOS_Sans_SC_{style}.ttf", sources)
             font = REPO / "resources" / "fonts" / f"HarmonyOS_Sans_SC_{style}.ttf"
             self.assertEqual(hashlib.sha256(font.read_bytes()).hexdigest(), digest, font.name)
 

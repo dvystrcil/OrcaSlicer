@@ -16,7 +16,8 @@ collect  Fill <appdir>/share/licenses/ at build time:
          SYSTEM-PACKAGES.txt, which names the source package of every system library.
 
 check    Fail when a component has no licence file under share/licenses/, unless it is on
-         scripts/appimage_licences/allowlist.txt with a reason. Takes the AppDir or the
+         scripts/appimage_licences/allowlist.txt with a reason. Also fail when a file differs
+         from the SHA-256 that sources.txt pins. Takes the AppDir or the
          final .AppImage (which it extracts), so it also sees what a repack changed.
 
 fetch-source  Download the source package a bundled system library was built from, in the exact
@@ -319,6 +320,8 @@ def collect(args):
         if kind == "path":
             path_rules.append((arg, component))
             continue
+        if kind == "sha256":  # for check
+            continue
         src = resolve(arg, repo, deps_build, licence_root)
         if not src.is_file():
             fail(f"sources.txt:{n}: {src} does not exist")
@@ -443,6 +446,17 @@ def check_appdir(appdir: Path, repo: Path, deps_build: Path, build_dir: Path) ->
             continue
         if not has_licence(lic / component):
             missing.append(f"{component} ({expected[component]})")
+
+    for n, fields in read_table(repo / CONFIG_DIR / "sources.txt"):
+        if fields[1:2] != ["sha256"]:
+            continue
+        pin = fields[2].split(None, 1) if len(fields) > 2 else []
+        if len(pin) != 2:
+            fail(f"sources.txt:{n}: expected '<component> sha256 <digest> <path in the AppDir>'")
+        digest, rel = pin
+        pinned = appdir / rel
+        if not pinned.is_file() or hashlib.sha256(pinned.read_bytes()).hexdigest() != digest:
+            missing.append(f"{fields[0]} ({rel} is not the original file its licence requires)")
 
     qfs = lic / QFS / "LICENSE.txt"
     if qfs.is_file() and qfs.read_bytes() != (repo / "LICENSE.txt").read_bytes():
