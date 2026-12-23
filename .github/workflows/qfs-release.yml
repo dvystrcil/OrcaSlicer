@@ -1,6 +1,6 @@
 name: QFS release (draft)
 
-# A tag qfs-<orca version>-<n> (for example qfs-2.5.0-1) builds the Linux
+# A tag qfs-<orca version>-<n> (for example qfs-2.5.4-1) builds the Linux
 # x86_64 AppImage with the same reusable build as "Linux baseline build",
 # runs its unit tests, and creates a DRAFT GitHub Release with the AppImage
 # renamed to QFS-<orca version>-<n>-x86_64.AppImage plus a .sha256 file.
@@ -90,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! "$TAG" =~ ^qfs-([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)$ ]]; then
-            echo "::error::tag '$TAG' is not qfs-<orca version>-<n>, for example qfs-2.5.0-1"
+            echo "::error::tag '$TAG' is not qfs-<orca version>-<n>, for example qfs-2.5.4-1"
             exit 1
           fi
           version="${BASH_REMATCH[1]}"
@@ -108,15 +108,15 @@ jobs:
             echo "::error::a release (draft or published) for $TAG already exists; delete the draft to rebuild it"
             exit 1
           fi
-          # A tag off baseline-2.5.0 (a test tag on a throwaway branch) still
+          # A tag off baseline-2.5.4 (a test tag on a throwaway branch) still
           # builds, so the workflow can be tried before it merges, but its
           # draft is titled TEST and marked as a pre-release.
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/baseline-2.5.0...$GITHUB_SHA" --jq .status)
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/baseline-2.5.4...$GITHUB_SHA" --jq .status)
           if [ "$status" = "identical" ] || [ "$status" = "behind" ]; then
             on_baseline=true
           else
             on_baseline=false
-            echo "::warning::$TAG ($GITHUB_SHA) is not on baseline-2.5.0 (compare: $status); the draft will be titled TEST"
+            echo "::warning::$TAG ($GITHUB_SHA) is not on baseline-2.5.4 (compare: $status); the draft will be titled TEST"
           fi
           {
             echo "version=$version"
@@ -260,7 +260,7 @@ jobs:
           assets=("dist/$appimage" "dist/$appimage.sha256" dist/source/libmspack_*)
           extra=()
           if [ "$ON_BASELINE" != "true" ]; then
-            title="TEST $title (not on baseline-2.5.0)"
+            title="TEST $title (not on baseline-2.5.4)"
             extra+=(--prerelease)
           fi
           # --draft is the whole point: nothing here can make a public release.

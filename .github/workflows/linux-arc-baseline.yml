@@ -1,6 +1,6 @@
 name: Linux baseline build
 
-# Linux x86_64 build of the 2.5.0 baseline on this fork's self-hosted runner,
+# Linux x86_64 build of the 2.5.4 baseline on this fork's self-hosted runner,
 # reusing upstream's build_check_cache / build_deps / build_orca workflows.
 #
 # The self-hosted runner only ever runs code from THIS repository:
@@ -15,10 +15,10 @@ name: Linux baseline build
 on:
   push:
     branches:
-      - baseline-2.5.0
+      - baseline-2.5.4
   pull_request:
     branches:
-      - baseline-2.5.0
+      - baseline-2.5.4
   workflow_dispatch:
 
 # Serialize this expensive native C++ build across branch and PR runs.
@@ -57,6 +57,30 @@ jobs:
           echo "memory limit: $(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo unknown)"
           df -h "$GITHUB_WORKSPACE" | tail -1
           echo "RUNNER-PREFLIGHT-OK"
+
+  # check_profiles.yml runs these on upstream's branches only. One of them fails
+  # when the licence list of the bundled uv is for another version, which the
+  # AppImage licence check does not notice. A full checkout: they read files
+  # from the whole repository.
+  script-tests:
+    name: Script tests
+    needs: runner-preflight
+    runs-on: orcaslicer-runner
+    timeout-minutes: 15
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Run the script tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The version-stamp tests skip themselves without these two.
+          command -v cmake git
+          python3 -m unittest discover -s scripts/tests -t scripts
+          echo "SCRIPT-TESTS-COMPLETE"
 
   linux-x86_64:
     name: Linux x86_64
