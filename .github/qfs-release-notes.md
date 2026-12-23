@@ -46,7 +46,9 @@ QFS is OrcaSlicer with changes, and is distributed under the same licence: [GNU 
 QFS bundles third-party libraries. Their licence texts and notices are in the AppImage under `share/licenses/`, one folder per component, with a `README.txt` that explains the layout. To read them, unpack the AppImage: `./@APPIMAGE@ --appimage-extract 'share/licenses/*'`. The files are then in `squashfs-root/share/licenses/`. Where the source of the bundled libraries is:
 
 - **Built for QFS:** the tag [`@TAG@`](https://github.com/dvystrcil/OrcaSlicer/tree/@TAG@). The `deps/` recipes pin each library's source, and `deps_src/` holds the vendored ones.
-- **From Ubuntu packages** (for example libmspack, SQLite and zlib): `share/licenses/SYSTEM-PACKAGES.txt` names each source package, its version and its source page.
+- **From Ubuntu packages** (for example libmspack, SQLite and zlib): `share/licenses/SYSTEM-PACKAGES.txt` names each source package, its version and its source page. The source of libmspack (GNU LGPL 2.1) is also attached to this release: the `libmspack_*` files.
 - **`uv`**, a prebuilt program for installing Python packages: [astral-sh/uv](https://github.com/astral-sh/uv).
 
 QFS makes use of facilities provided by the Open CASCADE Technology software (OCCT 7.6.1), under the GNU LGPL 2.1 with the Open CASCADE exception. Its licence, exception and notices are in `share/licenses/OCCT/`.
+
+HarmonyOS Sans Fonts are used in QFS (copyright 2021 Huawei Device Co., Ltd.). The files are unmodified. Their licence agreement is in `share/licenses/fonts/HarmonyOS_Sans/`.
