@@ -17,6 +17,7 @@
 #include <climits>
 #include <array>
 #include <boost/filesystem/fstream.hpp>
+#include <chrono>
 #include <clocale>
 #include <cstddef>
 #include <algorithm>
@@ -203,9 +204,6 @@
 #include "wxExtensions.hpp"
 #include "../Utils/PrintHost.hpp"
 #include "MainFrame.hpp"
-#ifdef SLIC3R_CAD
-#include "slic3r/GUI/CAD/DesignPanel.hpp"
-#endif
 #include "format.hpp"
 #include "3DScene.hpp"
 #include "GLCanvas3D.hpp"
@@ -1255,8 +1253,14 @@ std::vector<int> get_min_flush_volumes(const DynamicPrintConfig &full_config, si
     //const auto& full_config = wxGetApp().preset_bundle->full_config();
     //auto& printer_config = wxGetApp().preset_bundle->printers.get_edited_preset().config;
 
+    // Orca: the CLI passes its project config, which holds only the keys the loaded presets set, so
+    //       any option read here can be missing or shorter than the nozzle or filament count.
+    auto value_at = [](const auto &values, size_t idx, auto fallback) {
+        return idx < values.size() ? values[idx] : fallback;
+    };
+
     const ConfigOptionFloatsNullable* nozzle_volume_opt = full_config.option<ConfigOptionFloatsNullable>("nozzle_volume");
-    int nozzle_volume_val = nozzle_volume_opt ? (int)nozzle_volume_opt->get_at(nozzle_id) : 0;
+    int nozzle_volume_val = nozzle_volume_opt && !nozzle_volume_opt->values.empty() ? (int)nozzle_volume_opt->get_at(nozzle_id) : 0;
 
     const ConfigOptionInt* enable_long_retraction_when_cut_opt = full_config.option<ConfigOptionInt>("enable_long_retraction_when_cut");
     int machine_enabled_level = 0;
@@ -1267,11 +1271,15 @@ std::vector<int> get_min_flush_volumes(const DynamicPrintConfig &full_config, si
     const ConfigOptionBools* long_retractions_when_cut_opt = full_config.option<ConfigOptionBools>("long_retractions_when_cut");
     bool machine_activated = false;
     if (long_retractions_when_cut_opt) {
-        machine_activated = long_retractions_when_cut_opt->values[nozzle_id] == 1;
-        BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": get long_retractions_when_cut from config, value=%1%, activated=%2%")%long_retractions_when_cut_opt->values[0] %machine_activated;
+        machine_activated = value_at(long_retractions_when_cut_opt->values, nozzle_id, (unsigned char) 0) == 1;
+        BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": get long_retractions_when_cut from config, value=%1%, activated=%2%")%long_retractions_when_cut_opt->serialize() %machine_activated;
     }
 
-    size_t filament_size = full_config.option<ConfigOptionFloats>("filament_diameter")->values.size();
+    // Without filament_diameter, size by filament_colour: the CLI pads it to the filament count.
+    const ConfigOptionFloats*  filament_diameter_opt = full_config.option<ConfigOptionFloats>("filament_diameter");
+    const ConfigOptionStrings* filament_colour_opt   = full_config.option<ConfigOptionStrings>("filament_colour");
+    size_t filament_size = filament_diameter_opt ? filament_diameter_opt->values.size() :
+                           filament_colour_opt   ? filament_colour_opt->values.size() : 0;
     std::vector<double> filament_retraction_distance_when_cut(filament_size, 18.0f), printer_retraction_distance_when_cut(filament_size, 18.0f);
     std::vector<unsigned char> filament_long_retractions_when_cut(filament_size, 0);
     const ConfigOptionFloats* filament_retraction_distances_when_cut_opt = full_config.option<ConfigOptionFloats>("filament_retraction_distances_when_cut");
@@ -1298,18 +1306,19 @@ std::vector<int> get_min_flush_volumes(const DynamicPrintConfig &full_config, si
 
     for (size_t idx = 0; idx < filament_size; ++idx) {
         int extra_flush_volume = nozzle_volume_val;
-        int retract_length = machine_enabled_level && machine_activated ? printer_retraction_distance_when_cut[nozzle_id] : 0;
+        const double printer_retract_length = value_at(printer_retraction_distance_when_cut, nozzle_id, 18.0);
+        int retract_length = machine_enabled_level && machine_activated ? printer_retract_length : 0;
 
-        unsigned char filament_activated = filament_long_retractions_when_cut[idx];
-        double filament_retract_length = filament_retraction_distance_when_cut[idx];
+        unsigned char filament_activated = value_at(filament_long_retractions_when_cut, idx, (unsigned char) 0);
+        double filament_retract_length = value_at(filament_retraction_distance_when_cut, idx, 18.0);
 
         if (filament_activated == 0)
             retract_length = 0;
         else if (filament_activated == 1 && machine_enabled_level == LongRectrationLevel::EnableFilament) {
             if (!std::isnan(filament_retract_length))
-                retract_length = (int)filament_retraction_distance_when_cut[idx];
+                retract_length = (int)filament_retract_length;
             else
-                retract_length = printer_retraction_distance_when_cut[nozzle_id];
+                retract_length = printer_retract_length;
         }
 
         extra_flush_volume -= PI * 1.75 * 1.75 / 4 * retract_length;
@@ -10061,10 +10070,10 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
             obj_idxs.insert(obj_idxs.end(), loaded_idxs.begin(), loaded_idxs.end());
 
             // load_model_objects only transfers ModelObjects; carry the Model-level CAD recipe
-            // onto the plater model so the Design tab can rehydrate the editable feature tree on
-            // reopen. Assigned unconditionally on the project-replacing path so that opening a
-            // project without a recipe clears whatever the previous one left behind; importing a
-            // plain model into the open project leaves the current recipe alone.
+            // onto the plater model so it is written back unchanged on save. Assigned
+            // unconditionally on the project-replacing path so that opening a project without a
+            // recipe clears whatever the previous one left behind; importing a plain model into
+            // the open project leaves the current recipe alone.
             if (is_project_file) {
                 q->model().cad_recipe = model.cad_recipe;
                 loaded_cad_recipe     = !model.cad_recipe.empty();
@@ -10286,27 +10295,17 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
     //    q->model().stl_design_country = "";
     //}
 
-    // A CAD project legitimately carries no mesh: the model lives in the feature tree until it is
-    // committed to the plate. Warning "no geometry data" for one is false, and it is the LAST thing
-    // a user sees after opening a design they spent an hour on — it reads as "your work is gone"
-    // when the recipe has in fact just been loaded and the Design tab will rehydrate it. Count a
-    // recipe that came from THESE files as geometry.
-    //
-    // Only where the Design tab can actually show it, though. With the CAD feature switched off
-    // (or not built) the recipe is still carried through to the next save, but nothing will
-    // display it, so an empty plate needs saying — and saying why.
-    bool cad_can_show = false;
-#ifdef SLIC3R_CAD
-    cad_can_show = wxGetApp().is_enable_cad_feature();
-#endif
-    if (tolal_model_count <= 0 && !q->m_exported_file && (!loaded_cad_recipe || !cad_can_show)) {
+    // A project made in upstream OrcaSlicer's Design tab can carry only a CAD recipe and no mesh.
+    // This build has no Design tab, so nothing can display it: say so, and say the recipe is kept
+    // for the next save, rather than "no geometry data", which reads as "your work is gone".
+    if (tolal_model_count <= 0 && !q->m_exported_file) {
         dlg.Hide();
         if (!is_user_cancel) {
-            const wxString text = loaded_cad_recipe
-                ? _L("This project contains a model made in the Design tab and no other geometry. "
-                     "Enable \"CAD feature (experimental)\" in Preferences and restart to see and edit it; "
-                     "it is kept when the project is saved.")
-                : _L("The file does not contain any geometry data.");
+            const wxString cad_only_text =
+                _L("This project contains only a model made in a Design tab, which this build does not include. "
+                   "Open it in an OrcaSlicer build with the Design tab to edit it; "
+                   "it is kept when the project is saved.");
+            const wxString text = loaded_cad_recipe ? cad_only_text : _L("The file does not contain any geometry data.");
             MessageDialog msg(wxGetApp().mainframe, text, _L("Warning"), wxOK | wxICON_WARNING);
             msg.ShowModal();
         }
@@ -10904,16 +10903,6 @@ void Plater::priv::reset(bool apply_presets_change, bool reload_presets)
         object_list_changed();
     }
 
-#ifdef SLIC3R_CAD
-    // Same reason as the recipe, one level up: the Design tab keeps the editable document, not
-    // the Model, so clearing the recipe alone leaves the tab showing the previous project's
-    // feature tree — and its next edit syncs that tree straight back into the new project.
-    // It runs only once the scene is rebuilt: clearing hands the keyboard to the Design canvas,
-    // and when the app has no focus that activates the main window, whose 3D view repaints on
-    // the spot. Before update() that repaint picks against the plates reinit() deleted.
-    if (DesignPanel* design = DesignPanel::if_built())
-        design->clear_document();
-#endif
 
     project.reset();
 
@@ -14655,13 +14644,6 @@ void Plater::priv::unbind_canvas_event_handlers()
     if (assemble_view != nullptr)
         assemble_view->get_canvas3d()->unbind_event_handlers();
 
-#ifdef SLIC3R_CAD
-    // The Design tab's viewport is a fourth GLCanvas3D on the same shared GL context, owned by
-    // MainFrame rather than by us — same reach as reset() uses for clear_document(). Null until
-    // the tab has been opened once, so most sessions skip it.
-    if (DesignPanel* design = DesignPanel::if_built())
-        design->unbind_canvas_event_handlers();
-#endif
 }
 
 void Plater::priv::reset_canvas_volumes()
@@ -14672,10 +14654,6 @@ void Plater::priv::reset_canvas_volumes()
     if (preview != nullptr)
         preview->get_canvas3d()->reset_volumes();
 
-#ifdef SLIC3R_CAD
-    if (DesignPanel* design = DesignPanel::if_built())
-        design->reset_canvas_volumes();
-#endif
 }
 
 bool Plater::priv::check_ams_status_impl(bool is_slice_all)
@@ -19193,11 +19171,6 @@ Sidebar::DockingState Plater::get_sidebar_docking_state() const { return p->get_
 void Plater::reset_window_layout()
 {
     p->reset_window_layout();
-#ifdef SLIC3R_CAD
-    // The Design tab docks its own sidebar.
-    if (DesignPanel* design = DesignPanel::if_built())
-        design->reset_window_layout();
-#endif
 }
 
 void Plater::add_dock_pane(wxWindow* window, const std::string& name, const wxString& caption, const std::string& dock,
@@ -21209,9 +21182,33 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
                                                          storage_paths, storage_names, config->get_bool("open_device_tab_post_upload"));
         }
 
+        // Ask for the free space while the user looks at the dialog. A printer that does not answer costs no time here.
+        std::vector<std::string> storages;
+        for (const wxString& storage : storage_paths)
+            storages.emplace_back(into_u8(storage));
+        if (storages.empty())
+            storages.emplace_back();
+        const PrintHostFreeSpace free_space(std::shared_ptr<const PrintHost>(PrintHost::get_print_host(physical_printer_config)), storages);
+
         pDlg->init();
         if (pDlg->ShowModal() != wxID_OK) {
             return;
+        }
+
+        // Post-processing scripts and the 3mf packing run later and can still change the size, so this compares the G-code.
+        PartPlate* plate = plate_idx == PLATE_ALL_IDX ? get_partplate_list().get_curr_plate() : get_partplate_list().get_plate(resolved_plate_idx);
+        boost::system::error_code ec;
+        const auto gcode_size = !use_3mf && plate != nullptr ? fs::file_size(plate->get_tmp_gcode_path(), ec) : 0;
+        if (!ec && gcode_size > 0) {
+            const auto     free_bytes = free_space.get(pDlg->storage(), std::chrono::milliseconds(500));
+            const wxString warning    = free_bytes ? PrintHost::upload_too_large_message(gcode_size, *free_bytes) : wxString();
+            if (!warning.empty()) {
+                MessageDialog dlg(this, warning, _L("Not enough space on the printer"), wxYES | wxNO | wxICON_WARNING);
+                dlg.SetButtonLabel(wxID_YES, _L("Upload anyway"));
+                dlg.SetButtonLabel(wxID_NO, _L("Cancel"), true);
+                if (dlg.ShowModal() != wxID_YES)
+                    return;
+            }
         }
 
         config->set_bool("open_device_tab_post_upload", pDlg->switch_to_device_tab());

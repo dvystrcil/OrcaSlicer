@@ -12,4 +12,8 @@ extern const char *const build_commit_hash;
 // wherever the build is shown to a person.
 extern const char *const build_commit_label;
 
+// The QFS release, such as "2.5.0-3", or "2.5.0 (development build)" when the
+// build is not one.
+extern const char *const qfs_version;
+
 }} // namespace Slic3r::GUI

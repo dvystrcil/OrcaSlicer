@@ -667,6 +667,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/Widgets/TempInput.hpp
     GUI/Widgets/TextInput.cpp
     GUI/Widgets/TextInput.hpp
+    GUI/Widgets/ThemeJson.cpp
+    GUI/Widgets/ThemeJson.hpp
     GUI/Widgets/WebViewHostDialog.cpp
     GUI/Widgets/WebViewHostDialog.hpp
     GUI/Widgets/WebView.cpp
@@ -797,6 +799,8 @@ set(SLIC3R_GUI_SOURCES
     Utils/ICloudServiceAgent.hpp
     Utils/IPrinterAgent.hpp
     Utils/ICameraSignalingChannel.hpp
+    Utils/CloudServerUrl.cpp
+    Utils/CloudServerUrl.hpp
     Utils/OrcaCloudServiceAgent.cpp
     Utils/OrcaCloudServiceAgent.hpp
     Utils/OrcaPrinterAgent.cpp
@@ -855,28 +859,6 @@ set(SLIC3R_GUI_SOURCES
     Utils/wxInspectorPlugins/Registration.hpp
 )
 
-# Design/CAD tab: parametric sketch UI, its gizmos, and the MCP control socket.
-# All of it sits behind SLIC3R_CAD and links the CAD kernel in libslic3r.
-if (SLIC3R_CAD)
-    list(APPEND SLIC3R_GUI_SOURCES
-        GUI/CAD/DesignPanel.cpp
-        GUI/CAD/DesignPanel.hpp
-        GUI/CAD/DesignRowList.cpp
-        GUI/CAD/DesignRowList.hpp
-        GUI/CAD/DesignTextDialog.cpp
-        GUI/CAD/DesignTextDialog.hpp
-        GUI/CAD/DesignCanvas.cpp
-        GUI/CAD/DesignCanvas.hpp
-        GUI/CAD/DesignSketchTool.cpp
-        GUI/CAD/DesignSketchTool.hpp
-        GUI/CAD/DesignOffer.hpp
-        GUI/CAD/DesignInteraction.hpp
-        GUI/CAD/SketchInlineEditor.cpp
-        GUI/CAD/SketchInlineEditor.hpp
-        GUI/CAD/McpControl.cpp
-        GUI/CAD/McpControl.hpp
-    )
-endif ()
 
 add_subdirectory(GUI/DeviceCore)
 add_subdirectory(GUI/DeviceTab)
@@ -956,6 +938,7 @@ add_custom_target(git_commit_hash_header
     COMMAND ${CMAKE_COMMAND}
         "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
         "-DOUT_FILE=${_git_commit_hash_header}"
+        "-DORCA_VERSION=${SoftFever_VERSION}"
         -P "${CMAKE_CURRENT_LIST_DIR}/GitCommitHash.cmake"
     COMMENT "Resolving the git commit hash")
 add_dependencies(libslic3r_gui git_commit_hash_header)

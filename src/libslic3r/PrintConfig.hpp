@@ -1550,6 +1550,9 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionFloatsNullable, filament_ironing_spacing))
     ((ConfigOptionFloatsNullable, filament_ironing_inset))
     ((ConfigOptionFloatsNullable, filament_ironing_speed))
+    // Filament caps for the outer wall
+    ((ConfigOptionFloatsNullable, filament_outer_wall_max_speed))
+    ((ConfigOptionFloatsNullable, filament_outer_wall_max_acceleration))
     // Detect bridging perimeters
     ((ConfigOptionBool, detect_overhang_wall))
     ((ConfigOptionBool, unsupported_wall_last))

@@ -965,7 +965,7 @@ by `GLCanvas3D::get_scale()`. `GLCanvas3D::set_imgui_scaling` passes `em_unit() 
 
 **Overlays over GL.** On Wayland, EGL draws into a desynchronised `wl_subsurface` placed over the canvas
 widget (`src/unix/glegl.cpp:710-738`) [source]; on GTK a child window over a `wxGLCanvas` is a native window that
-does not reliably stack over GL (`docs/HLSD/design-tab.md`). Put overlays in ImGui or GL, or place wx
+does not reliably stack over GL (`docs/HLSD/design-tab.md` (upstream OrcaSlicer 2.5.0; deleted in this fork)). Put overlays in ImGui or GL, or place wx
 widgets beside the canvas (a sibling, not a child over it), or in a popup.
 
 **Pitfall.**
@@ -1061,8 +1061,8 @@ Plater (Prepare and Preview); `DesignPanel::m_aui` manages the Design tab's body
   which also detaches a floating pane (Lifetime below). Where floating is disabled it forces
   `Dock().Floatable(false)` after loading, as plugin panes do. A `LazyPage` builds its panel at 20×20
   and lays it out only as the tab shows, so the sidebar stays hidden until the tab is first shown (Dock
-  size above). `DesignPanel` is the model
-  (`docs/HLSD/design-tab.md`). A `GLCanvas3D` beside such a sidebar gets that sidebar's collapse
+  size above). Upstream's `DesignPanel` is the model
+  (`docs/HLSD/design-tab.md` (upstream OrcaSlicer 2.5.0; deleted in this fork)). A `GLCanvas3D` beside such a sidebar gets that sidebar's collapse
   button with `set_collapse_toolbar`; without it the canvas falls back to the Plater's button, which
   collapses Prepare's sidebar.
 - Lifetime: no explicit `UnInit`. `m_aui_mgr` is a `Plater::priv` member, so it is destroyed in

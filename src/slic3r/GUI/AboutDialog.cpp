@@ -9,6 +9,7 @@
 #include "MainFrame.hpp"
 #include "format.hpp"
 #include "Widgets/Button.hpp"
+#include "Widgets/HyperLink.hpp"
 #include "libslic3r_version.h"
 
 #include "slic3r/GUI/GUI_Utils.hpp"
@@ -117,6 +118,7 @@ void CopyrightsDialog::fill_entries()
         { "GLAD (Multi-Language GL Loader-Generator)",       "",      "https://github.com/Dav1dde/glad" },
         { "GLFW",                                           "",      "https://www.glfw.org" },
         { "GNU gettext",                                    "",      "https://www.gnu.org/software/gettext" },
+        { "HarmonyOS Sans Fonts",                           "",      "https://github.com/openharmony/resources" },
         { "ImGUI",                                          "",      "https://github.com/ocornut/imgui" },
         { "ImGuizmo",                                       "",      "https://github.com/CedricGuillemet/ImGuizmo" },
         { "Libigl",                                         "",      "https://libigl.github.io" },
@@ -227,60 +229,58 @@ void CopyrightsDialog::onCloseDialog(wxEvent &)
      this->EndModal(wxID_CLOSE);
 }
 
+// Not translated: the name of the program.
+static const char *const QFS_NAME       = "Quality-First Slicer (QFS)";
+static const char *const QFS_ISSUES_URL = "https://github.com/dvystrcil/OrcaSlicer/issues";
+
 AboutDialog::AboutDialog()
-    : DPIDialog(static_cast<wxWindow *>(wxGetApp().mainframe),wxID_ANY,from_u8((boost::format(_utf8(L("About %s"))) % (wxGetApp().is_editor() ? SLIC3R_APP_FULL_NAME : GCODEVIEWER_APP_NAME)).str()),wxDefaultPosition,
+    : DPIDialog(static_cast<wxWindow *>(wxGetApp().mainframe), wxID_ANY, format_wxstr("%1% %2%", QFS_NAME, qfs_version), wxDefaultPosition,
         wxDefaultSize, /*wxCAPTION*/wxDEFAULT_DIALOG_STYLE)
 {
     SetFont(wxGetApp().normal_font());
 	SetBackgroundColour(*wxWHITE);
 
-    wxPanel* m_panel = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(560), FromDIP(125)), wxTAB_TRAVERSAL);
+    wxBoxSizer *ver_sizer  = new wxBoxSizer(wxVERTICAL);
+    auto        main_sizer = new wxBoxSizer(wxVERTICAL);
 
-    wxBoxSizer *panel_versizer = new wxBoxSizer(wxVERTICAL);
-    wxBoxSizer *vesizer  = new wxBoxSizer(wxVERTICAL);
+    const auto add_text = [this](wxSizer *sizer, const wxString &label, const wxFont &font, const wxColour &colour, int space_below) {
+        auto *text = new wxStaticText(this, wxID_ANY, label);
+        text->SetFont(font);
+        text->SetForegroundColour(colour);
+        text->SetBackgroundColour(*wxWHITE);
+        sizer->Add(text, 0, wxBOTTOM, FromDIP(space_below));
+    };
+    const wxColour grey(107, 107, 107);
 
-    m_panel->SetSizer(panel_versizer);
-
-    wxBoxSizer *ver_sizer = new wxBoxSizer(wxVERTICAL);
-
-	auto main_sizer = new wxBoxSizer(wxVERTICAL);
-    main_sizer->Add(m_panel, 1, wxEXPAND | wxALL, 0);
-    main_sizer->Add(ver_sizer, 0, wxEXPAND | wxALL, 0);
-
-	bool is_dark = wxGetApp().app_config->get("dark_color_mode") == "1";
-
-    // logo
-    m_logo_bitmap = ScalableBitmap(this, is_dark ? "OrcaSlicer_about_dark" : "OrcaSlicer_about", 125);
-    m_logo = new wxStaticBitmap(this, wxID_ANY, m_logo_bitmap.bmp(), wxDefaultPosition,wxDefaultSize, 0);
-    m_logo->SetSizer(vesizer);
-
-    panel_versizer->Add(m_logo, 1, wxALL | wxEXPAND, 0);
-
-    // version
+    // QFS text mark, with the name and version beside it
     {
-
-        auto _build_string_font = Label::Body_12;
-        // _build_string_font.SetStyle(wxFONTSTYLE_ITALIC);
-
-        vesizer->Add(0, 0, 1, wxEXPAND, FromDIP(5));
-        auto          version_string = std::string(SoftFever_VERSION); // _L("Orca Slicer ") + " " + std::string(SoftFever_VERSION);
-        wxStaticText* version = new wxStaticText(this, wxID_ANY, version_string.c_str(), wxDefaultPosition, wxDefaultSize);
+        wxBoxSizer *header = new wxBoxSizer(wxHORIZONTAL);
+        wxBoxSizer *names  = new wxBoxSizer(wxVERTICAL);
+        auto       *mark   = new wxStaticText(this, wxID_ANY, "QFS");
+        mark->SetFont(GetFont().Bold().Scaled(4.f)); // SetPointSize does not work on macOS because it uses a 72 PPI reference
+        mark->SetForegroundColour(wxColour("#009789")); // As the links: the dark theme dims #009688
+        mark->SetBackgroundColour(*wxWHITE);
+        add_text(names, QFS_NAME, GetFont().Bold().Scaled(1.5f), wxColour("#262E30"), 4);
+        add_text(names, format_wxstr(_L("Version %1%"), qfs_version), GetFont(), grey, 2);
         // TRN %s is the commit the application was built from
-        wxStaticText* credits_string = new wxStaticText(this, wxID_ANY, wxString::Format(_L("Build %s"), build_commit_label), wxDefaultPosition, wxDefaultSize);
-        credits_string->SetFont(_build_string_font);
-        wxFont version_font = GetFont();
-        version_font = version_font.Scaled(1.85f); // SetPointSize(20) not works on macOS because it uses a 72 PPI reference
-        version->SetFont(version_font);
-        version->SetForegroundColour(wxColour("#949494"));
-        credits_string->SetForegroundColour(wxColour("#949494"));
-        version->SetBackgroundColour(wxColour("#FFFFFF"));
-        credits_string->SetBackgroundColour(wxColour("#FFFFFF"));
-
-        vesizer->Add(version, 0, wxRIGHT | wxALIGN_RIGHT, FromDIP(20));
-        vesizer->AddSpacer(FromDIP(5));
-        vesizer->Add(credits_string, 0, wxRIGHT | wxALIGN_RIGHT, FromDIP(20));
-        vesizer->Add(0, 0, 1, wxEXPAND, FromDIP(5));
+        add_text(names, wxString::Format(_L("Build %s"), build_commit_label), Label::Body_12, grey, 0);
+        header->Add(mark, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(20));
+        header->Add(names, 0, wxALIGN_CENTER_VERTICAL);
+        main_sizer->Add(header, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(20));
     }
+
+    // What QFS is, and where its problems go
+    {
+        wxBoxSizer *origin = new wxBoxSizer(wxVERTICAL);
+        add_text(origin, format_wxstr(_L("A modified version of OrcaSlicer %1%. Not an official OrcaSlicer release."), SoftFever_VERSION),
+                 GetFont(), wxColour("#262E30"), 6);
+        add_text(origin, _L("Report a problem with QFS:"), Label::Body_12, grey, 2);
+        origin->Add(new HyperLink(this, QFS_ISSUES_URL, QFS_ISSUES_URL));
+        main_sizer->Add(origin, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(20));
+    }
+
+    main_sizer->Add(ver_sizer, 0, wxEXPAND | wxALL, 0);
+    main_sizer->SetMinSize(FromDIP(560), -1);
 
     wxBoxSizer *text_sizer_horiz = new wxBoxSizer(wxHORIZONTAL);
     wxBoxSizer *text_sizer = new wxBoxSizer(wxVERTICAL);
@@ -291,7 +291,7 @@ AboutDialog::AboutDialog()
     text_list.push_back(_L("OrcaSlicer began in that same spirit, drawing from PrusaSlicer, BambuStudio, SuperSlicer, and CuraSlicer. But it has since grown far beyond its origins — introducing advanced calibration tools, precise wall and seam control and hundreds of other features."));
     text_list.push_back(_L("Today, OrcaSlicer is the most widely used and actively developed open-source slicer in the 3D printing community. Many of its innovations have been adopted by other slicers, making it a driving force for the entire industry."));
 
-    text_sizer->Add( 0, 0, 0, wxTOP, FromDIP(33));
+    text_sizer->Add( 0, 0, 0, wxTOP, FromDIP(20));
     bool is_zh = wxGetApp().app_config->get("language") == "zh_CN";
     for (int i = 0; i < text_list.size(); i++)
     {
@@ -325,7 +325,7 @@ AboutDialog::AboutDialog()
 
     text_sizer_horiz->Add(text_sizer, 1, wxALL,0);
     ver_sizer->Add(text_sizer_horiz, 0, wxALL,0);
-    ver_sizer->Add( 0, 0, 0, wxTOP, FromDIP(43));
+    ver_sizer->Add( 0, 0, 0, wxTOP, FromDIP(20));
 
     wxBoxSizer *copyright_ver_sizer = new wxBoxSizer(wxVERTICAL);
     wxBoxSizer *copyright_hor_sizer = new wxBoxSizer(wxHORIZONTAL);
@@ -383,9 +383,6 @@ AboutDialog::AboutDialog()
 
 void AboutDialog::on_dpi_changed(const wxRect &suggested_rect)
 {
-    m_logo_bitmap.msw_rescale();
-    m_logo->SetBitmap(m_logo_bitmap.bmp());
-
     const wxFont& font = GetFont();
     const int fs = font.GetPointSize() - 1;
     int font_size[] = { fs, fs, fs, fs, fs, fs, fs };

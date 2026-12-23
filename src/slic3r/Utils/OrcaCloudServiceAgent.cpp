@@ -1,5 +1,6 @@
 #include "OrcaCloudServiceAgent.hpp"
 #include "CloudProvider.hpp"
+#include "CloudServerUrl.hpp"
 #include "Http.hpp"
 #include "bambu_networking.hpp"
 #include "ICloudServiceAgent.hpp"
@@ -116,12 +117,11 @@ constexpr const char* ORCA_CLOUD_LOGIN_PATH = "/orcaslicer-login";
 // user. The cloud pane reloads the returned token into the webview (see build_web_session_*).
 constexpr const char* ORCA_WEB_SESSION_HANDOFF_PATH = "/api/v1/account/web-session-handoff";
 
-constexpr const char* CONFIG_ORCA_API_URL   = "orca_api_url";
-constexpr const char* CONFIG_ORCA_AUTH_URL  = "orca_auth_url";
-constexpr const char* CONFIG_ORCA_CLOUD_URL = "orca_cloud_url";
+constexpr const char* CONFIG_ORCA_API_URL   = CLOUD_SERVER_API_URL_KEY;
+constexpr const char* CONFIG_ORCA_AUTH_URL  = CLOUD_SERVER_AUTH_URL_KEY;
+constexpr const char* CONFIG_ORCA_CLOUD_URL = CLOUD_SERVER_CLOUD_URL_KEY;
 constexpr const char* CONFIG_ORCA_PUB_KEY   = "orca_pub_key";
 
-constexpr const char* SECRET_STORE_SERVICE = "OrcaSlicer/Auth";
 constexpr const char* SECRET_STORE_USER    = "orca_refresh_token";
 constexpr std::chrono::seconds TOKEN_REFRESH_SKEW{900}; // 15 minutes
 
@@ -578,32 +578,69 @@ void OrcaCloudServiceAgent::configure_urls(AppConfig* app_config)
     // Read token storage preference
     m_use_encrypted_token_file = app_config->get_bool(SETTING_USE_ENCRYPTED_TOKEN_FILE);
 
-    std::string api_url = app_config->get(CONFIG_ORCA_API_URL);
-    if (!api_url.empty()) {
-        api_base_url = api_url;
+    // An empty or missing key means the compiled default. This runs again when the Login
+    // dialog changes the server, so a cleared key must restore the default, not keep the old value.
+    auto value_or = [app_config](const char* key, const char* fallback) {
+        std::string value = app_config->get(key);
+        return value.empty() ? std::string(fallback) : value;
+    };
+    {
+        std::lock_guard<std::mutex> lock(urls_mutex);
+        api_base_url   = value_or(CONFIG_ORCA_API_URL, ORCA_DEFAULT_API_URL);
+        auth_base_url  = value_or(CONFIG_ORCA_AUTH_URL, ORCA_DEFAULT_AUTH_URL);
+        cloud_base_url = value_or(CONFIG_ORCA_CLOUD_URL, ORCA_DEFAULT_CLOUD_URL);
     }
-
-    std::string auth_url = app_config->get(CONFIG_ORCA_AUTH_URL);
-    if (!auth_url.empty()) {
-        auth_base_url = auth_url;
-    }
-
-    std::string cloud_url = app_config->get(CONFIG_ORCA_CLOUD_URL);
-    if (!cloud_url.empty()) {
-        cloud_base_url = cloud_url;
-    }
-
-    std::string pub_key = app_config->get(CONFIG_ORCA_PUB_KEY);
-    if (!pub_key.empty()) {
-        auth_headers["apikey"] = pub_key;
-    }
+    const std::string pub_key = value_or(CONFIG_ORCA_PUB_KEY, ORCA_DEFAULT_PUB_KEY);
+    std::lock_guard<std::mutex> lock(headers_mutex);
+    auth_headers["apikey"] = pub_key;
 }
 
-void OrcaCloudServiceAgent::set_api_base_url(const std::string& url) { api_base_url = url; }
+void OrcaCloudServiceAgent::set_api_base_url(const std::string& url)
+{
+    std::lock_guard<std::mutex> lock(urls_mutex);
+    api_base_url = url;
+}
 
-void OrcaCloudServiceAgent::set_auth_base_url(const std::string& url) { auth_base_url = url; }
+void OrcaCloudServiceAgent::set_auth_base_url(const std::string& url)
+{
+    std::lock_guard<std::mutex> lock(urls_mutex);
+    auth_base_url = url;
+}
 
-void OrcaCloudServiceAgent::set_cloud_base_url(const std::string& url) { cloud_base_url = url; }
+void OrcaCloudServiceAgent::set_cloud_base_url(const std::string& url)
+{
+    std::lock_guard<std::mutex> lock(urls_mutex);
+    cloud_base_url = url;
+}
+
+std::string OrcaCloudServiceAgent::api_url() const
+{
+    std::lock_guard<std::mutex> lock(urls_mutex);
+    return api_base_url;
+}
+
+std::string OrcaCloudServiceAgent::auth_url() const
+{
+    std::lock_guard<std::mutex> lock(urls_mutex);
+    return auth_base_url;
+}
+
+std::string OrcaCloudServiceAgent::cloud_url() const
+{
+    std::lock_guard<std::mutex> lock(urls_mutex);
+    return cloud_base_url;
+}
+
+CloudServerUrls OrcaCloudServiceAgent::current_urls() const
+{
+    std::lock_guard<std::mutex> lock(urls_mutex);
+    return {api_base_url, auth_base_url, cloud_base_url};
+}
+
+CloudServerUrls OrcaCloudServiceAgent::default_urls()
+{
+    return {ORCA_DEFAULT_API_URL, ORCA_DEFAULT_AUTH_URL, ORCA_DEFAULT_CLOUD_URL};
+}
 
 void OrcaCloudServiceAgent::set_use_encrypted_token_file(bool use) { m_use_encrypted_token_file = use; }
 
@@ -734,7 +771,7 @@ bool OrcaCloudServiceAgent::exchange_auth_code(const std::string& auth_code, con
     // With redirect_to, GoTrue handles Google OAuth internally and redirects to localhost
     // with a Supabase-generated auth_code (not a raw Google code). The grant_type goes
     // in the URL query string (same pattern as the refresh_token flow).
-    const std::string token_url = auth_base_url + auth_constants::TOKEN_PATH + "?grant_type=pkce";
+    const std::string token_url = auth_url() + auth_constants::TOKEN_PATH + "?grant_type=pkce";
     json body_j;
     body_j["auth_code"]     = auth_code;
     body_j["code_verifier"] = code_verifier;
@@ -922,7 +959,7 @@ std::string OrcaCloudServiceAgent::build_login_cmd()
 
     json tree;
     tree["action"]      = "login_config";
-    tree["backend_url"] = auth_base_url;
+    tree["backend_url"] = auth_url();
 
     // Include API key for direct Supabase calls from JavaScript
     {
@@ -959,8 +996,9 @@ std::string OrcaCloudServiceAgent::build_login_info()
     // Do not expose tokens to the WebView
     tree["access_token"]  = "";
     tree["refresh_token"] = "";
-    tree["backend_url"]   = api_base_url;
-    tree["auth_url"]      = auth_base_url;
+    const CloudServerUrls urls = current_urls();
+    tree["backend_url"]   = urls.api;
+    tree["auth_url"]      = urls.auth;
 
     return tree.dump();
 }
@@ -997,7 +1035,7 @@ bool OrcaCloudServiceAgent::run_health_check(const std::atomic_bool* cancel)
 
     HttpResult res;
     try {
-        auto http = Http::get(api_base_url + ORCA_HEALTH_PATH);
+        auto http = Http::get(api_url() + ORCA_HEALTH_PATH);
         http.tls_verify(true);
         for (const auto& [key, value] : data_headers())
             http.header(key, value);
@@ -1725,7 +1763,7 @@ void OrcaCloudServiceAgent::persist_user_secret(const std::string& secret)
         wxSecretStore store = wxSecretStore::GetDefault();
         if (store.IsOk()) {
             wxSecretValue secret_value(wxString::FromUTF8(secret.c_str()));
-            if (store.Save(SECRET_STORE_SERVICE, SECRET_STORE_USER, secret_value)) {
+            if (store.Save(secret_constants::SECRET_STORE_SERVICE, SECRET_STORE_USER, secret_value)) {
                 stored = true;
             } else {
                 BOOST_LOG_TRIVIAL(warning) << "OrcaCloudServiceAgent: System Keychain save failed";
@@ -1792,7 +1830,7 @@ bool OrcaCloudServiceAgent::load_user_secret(std::string& out_secret)
         if (store.IsOk()) {
             wxString username;
             wxSecretValue secret;
-            if (store.Load(SECRET_STORE_SERVICE, username, secret) && secret.IsOk()) {
+            if (store.Load(secret_constants::SECRET_STORE_SERVICE, username, secret) && secret.IsOk()) {
                 out_secret.assign(static_cast<const char*>(secret.GetData()), secret.GetSize());
                 if (!out_secret.empty()) {
                     secret_stored = true;
@@ -1817,7 +1855,7 @@ void OrcaCloudServiceAgent::clear_user_secret(bool all_backends)
     if (all_backends || !m_use_encrypted_token_file) {
         wxSecretStore store = wxSecretStore::GetDefault();
         if (store.IsOk()) {
-            store.Delete(SECRET_STORE_SERVICE);
+            store.Delete(secret_constants::SECRET_STORE_SERVICE);
         }
     }
 
@@ -2005,7 +2043,7 @@ static long long now_epoch_seconds()
 RefreshResult OrcaCloudServiceAgent::refresh_session_with_token(const std::string& refresh_token, const std::string& reason)
 {
     std::string body = "{\"refresh_token\":\"" + refresh_token + "\"}";
-    std::string url  = auth_base_url + auth_constants::TOKEN_PATH + "?grant_type=refresh_token";
+    std::string url  = auth_url() + auth_constants::TOKEN_PATH + "?grant_type=refresh_token";
     std::string response;
     unsigned int http_code = 0;
     // http_post_token sets http_code to 0 when the server could not be reached.
@@ -2240,7 +2278,7 @@ bool OrcaCloudServiceAgent::resolve_unauthorized(HttpResult& res,
 int OrcaCloudServiceAgent::http_get(const std::string& path, std::string* response_body, unsigned int* http_code,
                                     const std::string& if_none_match, std::string* etag)
 {
-    std::string url = api_base_url + path;
+    std::string url = api_url() + path;
     BOOST_LOG_TRIVIAL(trace) << "OrcaCloudServiceAgent: GET " << url;
 
     if (!ensure_token_fresh("http_get_" + path))
@@ -2312,7 +2350,7 @@ int OrcaCloudServiceAgent::http_get(const std::string& path, std::string* respon
 
 int OrcaCloudServiceAgent::http_post(const std::string& path, const std::string& body, std::string* response_body, unsigned int* http_code)
 {
-    std::string url = api_base_url + path;
+    std::string url = api_url() + path;
     BOOST_LOG_TRIVIAL(trace) << "OrcaCloudServiceAgent: POST " << url;
 
     ensure_token_fresh("http_post_" + path);
@@ -2377,7 +2415,7 @@ int OrcaCloudServiceAgent::http_post(const std::string& path, const std::string&
 
 int OrcaCloudServiceAgent::http_put(const std::string& path, const std::string& body, std::string* response_body, unsigned int* http_code)
 {
-    std::string url = api_base_url + path;
+    std::string url = api_url() + path;
     BOOST_LOG_TRIVIAL(trace) << "OrcaCloudServiceAgent: PUT " << url;
 
     ensure_token_fresh("http_put_" + path);
@@ -2439,7 +2477,7 @@ int OrcaCloudServiceAgent::http_put(const std::string& path, const std::string& 
 
 int OrcaCloudServiceAgent::http_delete(const std::string& path, std::string* response_body, unsigned int* http_code, const std::string& required_user_id)
 {
-    std::string url = api_base_url + path;
+    std::string url = api_url() + path;
     BOOST_LOG_TRIVIAL(trace) << "OrcaCloudServiceAgent: DELETE " << url;
 
     ensure_token_fresh("http_delete_" + path);
@@ -2521,7 +2559,7 @@ bool OrcaCloudServiceAgent::http_post_token(const std::string& body,
     std::string url;
     {
         std::lock_guard<std::mutex> lock(headers_mutex);
-        url          = custom_url.empty() ? (auth_base_url + auth_constants::TOKEN_PATH) : custom_url;
+        url          = custom_url.empty() ? (auth_url() + auth_constants::TOKEN_PATH) : custom_url;
         headers_copy = extra_headers;
     }
 
@@ -2597,7 +2635,7 @@ bool OrcaCloudServiceAgent::http_post_auth(const std::string& path,
                                            std::string* response_body,
                                            unsigned int* http_code)
 {
-    std::string url = auth_base_url + path + "?scope=local";
+    std::string url = auth_url() + path + "?scope=local";
     std::string token;
     std::map<std::string, std::string> headers_copy;
     {
@@ -2669,6 +2707,13 @@ void OrcaCloudServiceAgent::compute_fallback_path()
 {
     if (!secret_fallback_path.empty())
         return;
+    // Orca QFS: GetUserDataDir() below is the folder of a stock OrcaSlicer. Use the data dir when it is set.
+    if (!Slic3r::data_dir().empty()) {
+        wxFileName in_data_dir(wxString::FromUTF8(Slic3r::data_dir().c_str()), secret_constants::USER_SECRET_FILENAME);
+        in_data_dir.MakeAbsolute();
+        secret_fallback_path = in_data_dir.GetFullPath().ToStdString();
+        return;
+    }
     // wxStandardPaths::GetUserDataDir() resolves the app data directory via
     // wxAppConsoleBase::GetAppName(), which dereferences wxTheApp. In headless
     // contexts (CLI, unit tests) there is no wxApp, so guard the call to avoid a
@@ -3079,11 +3124,11 @@ int OrcaCloudServiceAgent::get_model_mall_rating_result(int job_id,
     return BAMBU_NETWORK_SUCCESS;
 }
 
-std::string OrcaCloudServiceAgent::get_cloud_service_host() { return api_base_url; }
+std::string OrcaCloudServiceAgent::get_cloud_service_host() { return api_url(); }
 
 std::string OrcaCloudServiceAgent::get_cloud_login_url(const std::string& language)
 {
-    std::string url = cloud_base_url + ORCA_CLOUD_LOGIN_PATH;
+    std::string url = cloud_url() + ORCA_CLOUD_LOGIN_PATH;
     if (!language.empty()) {
         url += "?lang=" + language;
     }
@@ -3112,12 +3157,13 @@ static std::string percent_encode_unreserved(const std::string& s)
 
 std::string OrcaCloudServiceAgent::build_web_session_start_url(const std::string& next) const
 {
-    if (cloud_base_url.empty())
+    const std::string base = cloud_url();
+    if (base.empty())
         return "";
 
     // The page replaces a `next` that is not a same-site path with /app/profiles, so pass a
     // same-site path (the guide's default) and let it validate.
-    std::string url = cloud_base_url + "/auth/handoff?next=" +
+    std::string url = base + "/auth/handoff?next=" +
                       percent_encode_unreserved(next.empty() ? "/app/profiles" : next);
 
     std::lock_guard<std::mutex> lock(session_mutex);
@@ -3129,19 +3175,21 @@ std::string OrcaCloudServiceAgent::build_web_session_start_url(const std::string
 std::string OrcaCloudServiceAgent::build_web_session_complete_url(const std::string& token_hash,
                                                                   const std::string& state) const
 {
-    if (cloud_base_url.empty() || token_hash.empty() || state.empty())
+    const std::string base = cloud_url();
+    if (base.empty() || token_hash.empty() || state.empty())
         return "";
 
     // Fragment (not query) so the one-time token never reaches a server or a log.
-    return cloud_base_url + "/auth/handoff#token_hash=" + percent_encode_unreserved(token_hash) +
+    return base + "/auth/handoff#token_hash=" + percent_encode_unreserved(token_hash) +
            "&state=" + percent_encode_unreserved(state);
 }
 
 std::string OrcaCloudServiceAgent::build_web_session_signout_url() const
 {
-    if (cloud_base_url.empty())
+    const std::string base = cloud_url();
+    if (base.empty())
         return "";
-    return cloud_base_url + "/auth/handoff?signout=1";
+    return base + "/auth/handoff?signout=1";
 }
 
 // Extracts the machine-readable code from a handoff error body. 401 uses {"error":"<code>"};
@@ -3166,7 +3214,7 @@ int OrcaCloudServiceAgent::request_web_session_handoff(std::string& token_hash, 
     error_code.clear();
     http_code = 0;
 
-    const std::string url = api_base_url + ORCA_WEB_SESSION_HANDOFF_PATH;
+    const std::string url = api_url() + ORCA_WEB_SESSION_HANDOFF_PATH;
     BOOST_LOG_TRIVIAL(trace) << "OrcaCloudServiceAgent: POST " << ORCA_WEB_SESSION_HANDOFF_PATH;
 
     // Refresh the desktop token the usual way before minting (newest access token).
@@ -3264,7 +3312,7 @@ bool OrcaCloudServiceAgent::unsubscribe_bundle(const std::string& bundle_id)
 }
 
 std::string OrcaCloudServiceAgent::get_bundle_url(const std::string& bundle_id) const
-{ return cloud_base_url + "/app/bundles/subscribed-bundles/" + bundle_id; }
+{ return cloud_url() + "/app/bundles/subscribed-bundles/" + bundle_id; }
 
 int OrcaCloudServiceAgent::get_subscribed_bundles(std::vector<std::pair<std::string, std::string>>* bundles,
                                                   std::vector<std::string>& notfound,
@@ -3825,7 +3873,7 @@ int OrcaCloudServiceAgent::get_plugin_download_url(const std::string& uuid,
 }
 
 std::string OrcaCloudServiceAgent::get_plugin_url(const std::string& sharing_token) const
-{ return cloud_base_url + "/p/" + Http::url_encode(sharing_token); }
+{ return cloud_url() + "/p/" + Http::url_encode(sharing_token); }
 
 int OrcaCloudServiceAgent::subscribe_plugin(const std::string& plugin_uuid)
 {

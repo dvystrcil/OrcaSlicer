@@ -1,6 +1,10 @@
 #include <catch2/catch_all.hpp>
 
+#include <chrono>
+#include <cstdint>
+#include <future>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -64,6 +68,24 @@ public:
     bool upload(PrintHostUpload, ProgressFn, ErrorFn, InfoFn) const override { throw std::runtime_error("reply could not be read"); }
 };
 
+// Reports 100 free bytes on "usb", and on any other storage only once released.
+class StorageHost : public TestPrintHost
+{
+public:
+    explicit StorageHost(std::shared_future<void> released = {}) : m_released(std::move(released)) {}
+    std::optional<std::uint64_t> get_free_space(const std::string& storage) const override
+    {
+        if (m_released.valid())
+            m_released.wait();
+        if (storage == "broken")
+            throw std::runtime_error("reply could not be read");
+        return storage == "usb" ? std::optional<std::uint64_t>(100) : std::nullopt;
+    }
+
+private:
+    std::shared_future<void> m_released;
+};
+
 struct UploadEvents
 {
     std::vector<LifecycleEvent>   events;
@@ -114,6 +136,26 @@ std::string moonraker_error(int code, const std::string& message, const std::str
 // A real Moonraker body for uploading a file that is being printed.
 constexpr const char* k_busy_file_403 =
     R"JSON({"error": {"code": 403, "message": "Forbidden", "traceback": "Traceback (most recent call last):\n\n  File \"/home/lava/moonraker/moonraker/components/file_manager/file_manager.py\", line 1017, in _finish_gcode_upload\n    can_start = self._handle_operation_check(check_path)\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nmoonraker.utils.exceptions.ServerError: File currently in use\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n\n  File \"/home/lava/moonraker/moonraker/components/application.py\", line 1069, in post\n    raise tornado.web.HTTPError(\ntornado.web.HTTPError: HTTP 403: Forbidden (File is loaded, upload not permitted)\n"}})JSON";
+
+// A real Moonraker body for an upload that does not fit on the disk, with its deeper frames cut.
+constexpr const char* k_disk_full_500 =
+    R"JSON({"error":{"code":500,"message":"Internal Server Error","traceback":"Traceback (most recent call last):\n\n  File \"/mr/moonraker/components/file_manager/file_manager.py\", line 971, in _process_uploaded_file\n    shutil.move(\n\n  File \"/usr/local/lib/python3.11/shutil.py\", line 144, in _fastcopy_sendfile\n    sent = os.sendfile(outfd, infd, offset, blocksize)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nOSError: [Errno 28] No space left on device: '/tmp/moonraker.upload-540615.mru' -> '/data/gcodes/cube.gcode'\n\n\nDuring handling of the above exception, another exception occurred:\n\n\nTraceback (most recent call last):\n\n  File \"/mr/moonraker/components/file_manager/file_manager.py\", line 977, in _process_uploaded_file\n    raise self.server.error(\"Unable to save file\", 500)\n\nmoonraker.utils.exceptions.ServerError: Unable to save file\n\n\nDuring handling of the above exception, another exception occurred:\n\n\nTraceback (most recent call last):\n\n  File \"/mr/moonraker/components/application.py\", line 1033, in post\n    raise tornado.web.HTTPError(\n\ntornado.web.HTTPError: HTTP 500: Internal Server Error (Unable to save file)\n"}})JSON";
+
+constexpr const char* k_unable_to_save = "HTTP 500: Internal Server Error (Unable to save file)";
+
+// Moonraker's reply when saving an upload fails: the given exceptions, oldest first, then its own two generic ones.
+std::string save_failure(std::vector<std::string> exceptions)
+{
+    exceptions.emplace_back("moonraker.utils.exceptions.ServerError: Unable to save file");
+    exceptions.emplace_back(std::string("tornado.web.HTTPError: ") + k_unable_to_save);
+    std::string traceback;
+    for (const std::string& exception : exceptions) {
+        if (!traceback.empty())
+            traceback += "\n\nDuring handling of the above exception, another exception occurred:\n\n\n";
+        traceback += "Traceback (most recent call last):\n\n  File \"/mr/moonraker/app.py\", line 1, in post\n    save()\n\n" + exception + "\n";
+    }
+    return envelope(500, "Internal Server Error", traceback);
+}
 
 // Replies a print host can send instead of JSON: a proxy or login page, nothing, a cut-off body.
 const std::vector<std::string> non_json_replies = {
@@ -302,6 +344,80 @@ TEST_CASE("The specific cause is recovered from a file endpoint's traceback", "[
     }
 }
 
+TEST_CASE("A full disk reported by Moonraker is named above the server's reason", "[PrintHost]")
+{
+    CHECK(format_error(k_disk_full_500, "", 500) ==
+          std::string("The printer's storage is full. Delete old G-code files from the printer and try again.\n\n") + k_unable_to_save);
+}
+
+TEST_CASE("The cause of a failed save is named from the last OS error", "[PrintHost]")
+{
+    struct Case
+    {
+        const char*              name;
+        std::vector<std::string> exceptions;
+        const char*              expected;
+    };
+
+    // The exception lines Moonraker sent for each failure.
+    const auto c = GENERATE(values<Case>({
+        {"disk full, after a rename across disks",
+         {"OSError: [Errno 18] Invalid cross-device link: '/tmp/a.mru' -> '/data/gcodes/cube.gcode'",
+          "OSError: [Errno 28] No space left on device"},
+         "storage is full"},
+        {"no permission",
+         {"PermissionError: [Errno 13] Permission denied: '/tmp/a.mru' -> '/data/gcodes/cube.gcode'",
+          "PermissionError: [Errno 13] Permission denied: '/data/gcodes/cube.gcode'"},
+         "not allowed to write"},
+        {"no permission, after a rename across disks",
+         {"OSError: [Errno 18] Invalid cross-device link: '/tmp/a.mru' -> '/data/gcodes/cube.gcode'",
+          "PermissionError: [Errno 13] Permission denied: '/data/gcodes/cube.gcode'"},
+         "not allowed to write"},
+        {"read-only disk",
+         {"OSError: [Errno 18] Invalid cross-device link: '/tmp/a.mru' -> '/data/gcodes/cube.gcode'",
+          "OSError: [Errno 30] Read-only file system: '/data/gcodes/cube.gcode'"},
+         "storage is read-only"},
+        {"missing folder",
+         {"FileNotFoundError: [Errno 2] No such file or directory: '/tmp/a.mru' -> '/data/gcodes/cube.gcode'",
+          "FileNotFoundError: [Errno 2] No such file or directory: '/data/gcodes/cube.gcode'"},
+         "folder for this file does not exist"},
+        {"name too long",
+         {"OSError: [Errno 36] File name too long: '/tmp/a.mru' -> '/data/gcodes/xxx.gcode'",
+          "OSError: [Errno 36] File name too long: '/data/gcodes/xxx.gcode'"},
+         "file name is too long"},
+    }));
+
+    DYNAMIC_SECTION(c.name)
+    {
+        const std::string msg = format_error(save_failure(c.exceptions), "", 500);
+        CHECK_THAT(msg, Catch::Matchers::ContainsSubstring(c.expected));
+        CHECK_THAT(msg, Catch::Matchers::EndsWith(std::string("\n\n") + k_unable_to_save));
+    }
+}
+
+TEST_CASE("A failed save with no recognised cause keeps the server's reason alone", "[PrintHost]")
+{
+    const auto exceptions = GENERATE(values<std::vector<std::string>>({
+        {},
+        {"OSError: [Errno 18] Invalid cross-device link: '/tmp/a.mru' -> '/data/gcodes/cube.gcode'"},
+        {"OSError: [Errno 28] No space left on device", "OSError: [Errno 5] Input/output error"},
+        {"ValueError: bad [Errno 28] value"},
+        {"OSError: [Errno 28 No space left on device"},
+        {"OSError: [Errno 99999999999999999999] Unknown"},
+        // Moonraker's own temporary file is gone, which says nothing about the G-code folder.
+        {"FileNotFoundError: [Errno 2] No such file or directory: '/tmp/moonraker.upload-540615.mru'"},
+    }));
+    CHECK(format_error(save_failure(exceptions), "", 500) == k_unable_to_save);
+}
+
+TEST_CASE("An error number inside a file name is not taken as the cause", "[PrintHost]")
+{
+    const std::string msg = format_error(
+        save_failure({"PermissionError: [Errno 13] Permission denied: '/data/gcodes/a: [Errno 28] No space.gcode'"}), "", 500);
+    CHECK_THAT(msg, Catch::Matchers::ContainsSubstring("not allowed to write"));
+    CHECK_THAT(msg, !Catch::Matchers::ContainsSubstring("storage is full"));
+}
+
 TEST_CASE("An unhandled exception shows its type and message", "[PrintHost]")
 {
     const std::string frame = "Traceback (most recent call last):\n"
@@ -418,6 +534,72 @@ TEST_CASE("Error bodies that are not a Moonraker envelope are left unchanged", "
     SECTION("a transport error with no HTTP status")
     {
         CHECK(format_error("", "curl:Could not connect", 0) == "curl:Could not connect");
+    }
+}
+
+TEST_CASE("Free space is read from Moonraker's directory reply", "[PrintHost][FreeSpace]")
+{
+    CHECK(PrintHost::free_space_from_body(
+              R"({"result":{"dirs":[],"files":[],"disk_usage":{"total":1048576,"used":4096,"free":1044480},"root_info":{"name":"gcodes","permissions":"rw"}}})") ==
+          1044480u);
+    // More than 32 bits, and a full disk.
+    CHECK(PrintHost::free_space_from_body(R"({"result":{"disk_usage":{"free":609766666240}}})") == 609766666240u);
+    CHECK(PrintHost::free_space_from_body(R"({"result":{"disk_usage":{"free":0}}})") == 0u);
+}
+
+TEST_CASE("A reply that does not state the free space gives none", "[PrintHost][FreeSpace]")
+{
+    const std::string body = GENERATE(as<std::string>{}, "", "<html>login</html>", "[]", "null", R"({"result":[]})", R"({"result":{}})",
+                                      R"({"result":{"disk_usage":null}})", R"({"result":{"disk_usage":{"total":5}}})",
+                                      R"({"result":{"disk_usage":{"free":"12"}}})", R"({"result":{"disk_usage":{"free":-1}}})",
+                                      R"JSON({"error":{"code":400,"message":"Invalid root path (nope)"}})JSON");
+    CAPTURE(body);
+    CHECK_FALSE(PrintHost::free_space_from_body(body).has_value());
+}
+
+TEST_CASE("Only a file larger than the free space is warned about", "[PrintHost][FreeSpace]")
+{
+    CHECK(PrintHost::upload_too_large_message(999, 1000).empty());
+    CHECK(PrintHost::upload_too_large_message(1000, 1000).empty());
+    CHECK_FALSE(PrintHost::upload_too_large_message(1001, 1000).empty());
+}
+
+TEST_CASE("The size warning states both sizes and the next step", "[PrintHost][FreeSpace]")
+{
+    using Catch::Matchers::ContainsSubstring;
+
+    const std::string msg = PrintHost::upload_too_large_message(48000000, 12000000).ToStdString();
+    CHECK_THAT(msg, ContainsSubstring("needs 48.0 MB"));
+    CHECK_THAT(msg, ContainsSubstring("only 12.0 MB free"));
+    CHECK_THAT(msg, ContainsSubstring("Delete old G-code files"));
+
+    // Sizes that differ by one byte must not read as equal.
+    const std::string close = PrintHost::upload_too_large_message(12000001, 12000000).ToStdString();
+    CHECK_THAT(close, ContainsSubstring("needs 12.1 MB"));
+    CHECK_THAT(close, ContainsSubstring("only 12.0 MB free"));
+}
+
+TEST_CASE("The free space of each storage is asked for in the background", "[PrintHost][FreeSpace]")
+{
+    using namespace std::chrono_literals;
+
+    SECTION("an answer is matched to its storage")
+    {
+        const PrintHostFreeSpace query(std::make_shared<StorageHost>(), {"broken", "gcodes", "usb"});
+        CHECK(query.get("usb", 10s) == 100u);
+        CHECK_FALSE(query.get("gcodes", 10s).has_value());
+        CHECK_FALSE(query.get("broken", 10s).has_value());
+        CHECK_FALSE(query.get("not asked for", 10s).has_value());
+    }
+
+    SECTION("a host that does not answer in time counts as unknown, and its late answer is harmless")
+    {
+        std::promise<void> release;
+        {
+            const PrintHostFreeSpace query(std::make_shared<StorageHost>(release.get_future().share()), {"usb"});
+            CHECK_FALSE(query.get("usb", 10ms).has_value());
+        }
+        release.set_value();
     }
 }
 

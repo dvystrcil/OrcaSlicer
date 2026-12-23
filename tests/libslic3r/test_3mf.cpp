@@ -330,7 +330,7 @@ SCENARIO("Mirrored instance transforms survive 3mf round trips", "[3mf][Regressi
     }
 }
 
-// The recipe is an opaque binary blob (CadDocument::serialize_recipe()), so the 3mf backend has
+// The recipe is an opaque binary blob (written by upstream OrcaSlicer's Design tab), so the 3mf backend has
 // to carry it byte-for-byte — no XML/text mangling, embedded NULs intact.
 static std::string make_cad_recipe()
 {

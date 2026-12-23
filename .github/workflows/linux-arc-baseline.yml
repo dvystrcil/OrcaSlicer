@@ -1,0 +1,149 @@
+name: Linux baseline build
+
+# Linux x86_64 build of the 2.5.4 baseline on this fork's self-hosted runner,
+# reusing upstream's build_check_cache / build_deps / build_orca workflows.
+#
+# The self-hosted runner only ever runs code from THIS repository:
+#   - a pull request from a fork is skipped here (both jobs), and the repository
+#     requires maintainer approval before any outside contributor's workflow
+#     runs at all -- the approval is the real gate, because a fork PR can edit
+#     this file;
+#   - no secrets are passed to the reusable workflows (the Linux build needs
+#     none);
+#   - the runner itself is unprivileged: the preflight below fails the run if
+#     it is root or can use sudo, so a loosened runner is noticed, not used.
+on:
+  push:
+    branches:
+      - baseline-2.5.4
+  pull_request:
+    branches:
+      - baseline-2.5.4
+  workflow_dispatch:
+
+# Serialize this expensive native C++ build across branch and PR runs.
+concurrency:
+  group: orcaslicer-linux-baseline
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  runner-preflight:
+    name: Runner is unprivileged
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: orcaslicer-runner
+    timeout-minutes: 5
+    steps:
+      - name: Not root, no sudo, bounded parallelism
+        shell: bash
+        run: |
+          set -euo pipefail
+          id
+          if [ "$(id -u)" -eq 0 ]; then
+            echo "::error::runner is root; it must be unprivileged"
+            exit 1
+          fi
+          if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+            echo "::error::runner can use sudo; privilege escalation must be disabled"
+            exit 1
+          fi
+          if [ -z "${CMAKE_BUILD_PARALLEL_LEVEL:-}" ]; then
+            echo "::error::CMAKE_BUILD_PARALLEL_LEVEL is unset; the dependency build would use every host core"
+            exit 1
+          fi
+          echo "CMAKE_BUILD_PARALLEL_LEVEL=$CMAKE_BUILD_PARALLEL_LEVEL nproc=$(nproc)"
+          echo "memory limit: $(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo unknown)"
+          df -h "$GITHUB_WORKSPACE" | tail -1
+          echo "RUNNER-PREFLIGHT-OK"
+
+  # check_profiles.yml runs these on upstream's branches only. One of them fails
+  # when the licence list of the bundled uv is for another version, which the
+  # AppImage licence check does not notice. A full checkout: they read files
+  # from the whole repository.
+  script-tests:
+    name: Script tests
+    needs: runner-preflight
+    runs-on: orcaslicer-runner
+    timeout-minutes: 15
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Run the script tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The version-stamp tests skip themselves without these two.
+          command -v cmake git
+          python3 -m unittest discover -s scripts/tests -t scripts
+          echo "SCRIPT-TESTS-COMPLETE"
+
+  linux-x86_64:
+    name: Linux x86_64
+    needs: runner-preflight
+    uses: ./.github/workflows/build_check_cache.yml
+    with:
+      os: orcaslicer-runner
+      build-deps-only: false
+      force-build: false
+
+  # Run the unit tests the build leg tars up, the way upstream's unit_tests.yml
+  # does (sparse checkout of the paths the tests read, then
+  # scripts/run_unit_tests.sh), on the same runner so the tests' baked-in
+  # source paths exist. Our own job rather than a call to unit_tests.yml: that
+  # file takes third-party actions by tag and fetches a CMake, and this runner
+  # already has CMake. Tests labelled RequiresApp are skipped by the script.
+  unit-tests-linux-x86_64:
+    name: Linux x86_64 / Unit Tests
+    needs: linux-x86_64
+    if: ${{ !cancelled() && success() }}
+    runs-on: orcaslicer-runner
+    timeout-minutes: 45
+    env:
+      # The runner image sets no locale; the tests need a UTF-8 one.
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github
+            scripts
+            tests
+            resources
+      - name: Restore test artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ github.sha }}-tests-linux-x86_64
+      - name: Unpack and run unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xf build_tests.tar
+          # Bound the parallel tests the same way the build is bounded: this
+          # runner shares its node.
+          export CTEST_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:?unset on this runner}"
+          ctest --version | head -1
+          scripts/run_unit_tests.sh build/tests Release
+          test -s ctest_results.xml
+          echo "UNIT-TESTS-COMPLETE"
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unit-test-logs-linux-x86_64
+          path: build/tests/**/*.log
+          if-no-files-found: ignore
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-results-linux-x86_64
+          path: ctest_results.xml
+          retention-days: 5
+          if-no-files-found: warn

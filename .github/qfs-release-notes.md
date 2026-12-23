@@ -1,0 +1,57 @@
+**Quality-First Slicer (QFS) @QFS_VERSION@**: a fork of [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) @ORCA_VERSION@, built from tag `@TAG@`.
+
+QFS is not an official OrcaSlicer release. Report problems to [dvystrcil/OrcaSlicer](https://github.com/dvystrcil/OrcaSlicer/issues), not to upstream OrcaSlicer.
+The project's goals and decisions are in [quality-first-slicer](https://github.com/dvystrcil/quality-first-slicer#readme).
+
+## Download
+
+This release is for **Linux x86_64 only**. There are no Windows, macOS or ARM builds.
+
+1. Download `@APPIMAGE@` and `@APPIMAGE@.sha256` into the same folder.
+2. Check the download: `sha256sum -c @APPIMAGE@.sha256`
+3. Make it executable: `chmod +x @APPIMAGE@`
+4. Run it: `./@APPIMAGE@`
+
+## What QFS adds to stock OrcaSlicer @ORCA_VERSION@
+
+- **Outer-wall speed and acceleration caps per filament.** The filament's "Setting Overrides" page has an "Outer wall" group with two settings: a maximum outer-wall speed and a maximum outer-wall acceleration. The outer wall prints at the lower of the process value and the cap. Both settings are off by default, and when they are off the G-code does not change.
+- **Custom dark-mode colours from a `theme.json` file.** Make the file from a VS Code theme with [theme-guide](https://github.com/dvystrcil/theme-guide) (`bin/vscode-theme-to-orca.py`, or its web page). Put it in the configuration folder (Help → Show Configuration Folder) and restart QFS. The colours show only in dark mode. On Linux, dark mode follows your desktop's GTK theme: there is no "Enable dark Mode" setting in Preferences. The 3D view and icons stay stock.
+- **A Server field in the Login dialog, for a self-hosted cloud.** QFS signs in to OrcaCloud by default. If you run your own [orca-config-cloud](https://github.com/dvystrcil/orca-config-cloud) server, you can sync presets with it in place of OrcaCloud:
+  1. Open the Login dialog.
+  2. Type your server's URL in the Server field. Use `https://` (`http://` is accepted only for `localhost` or `127.0.0.1`).
+  3. Click "Use". QFS reloads the login page from your server.
+  4. Sign in.
+  To go back to OrcaCloud, click "Reset to OrcaCloud". Preset sync needs stealth mode off.
+- **Clearer upload errors for Klipper printers.** When Moonraker cannot save an uploaded file, QFS names the cause and what to do: the printer's storage is full or read-only, a folder is missing, the permissions are wrong, or the file name is too long. The server's own message stays below it.
+- **A warning before an upload that does not fit.** QFS asks a Klipper printer (Moonraker) for its free space before it uploads. If the G-code file is larger, QFS shows both sizes and lets you cancel or upload anyway. A printer that does not report its free space gets the upload as before.
+- **Its own name in the About window.** Help → About shows the QFS version, says that QFS is a modified version of OrcaSlicer, and links to the place to report QFS problems.
+- **A fix for a CLI crash.** The command line no longer crashes (segmentation fault) on a project whose presets leave out the filament diameter.
+
+## Configuration folder
+
+QFS keeps its **own configuration folder**, apart from stock OrcaSlicer, so you can run both on the same computer:
+
+| System | QFS folder | Stock OrcaSlicer folder (not touched) |
+|---|---|---|
+| Linux | `~/.config/QualityFirstSlicer` | `~/.config/OrcaSlicer` |
+| Windows | `%APPDATA%\QualityFirstSlicer` | `%APPDATA%\OrcaSlicer` |
+| macOS | `~/Library/Application Support/QualityFirstSlicer` | `~/Library/Application Support/OrcaSlicer` |
+
+- The first start shows the setup wizard. QFS does not copy your stock presets.
+- To use your presets, sign in to OrcaCloud (the default) and sync them, or export them from stock OrcaSlicer and import them in QFS.
+- QFS keeps its own OrcaCloud sign-in. Signing in or out in QFS does not sign stock OrcaSlicer in or out.
+- `--datadir <folder>` still chooses any other folder.
+
+## Licence
+
+QFS is OrcaSlicer with changes, and is distributed under the same licence: [GNU AGPL v3](https://github.com/dvystrcil/OrcaSlicer/blob/@TAG@/LICENSE.txt). The source for this build is the tag `@TAG@` in [dvystrcil/OrcaSlicer](https://github.com/dvystrcil/OrcaSlicer/tree/@TAG@).
+
+QFS bundles third-party libraries. Their licence texts and notices are in the AppImage under `share/licenses/`, one folder per component, with a `README.txt` that explains the layout. To read them, unpack the AppImage: `./@APPIMAGE@ --appimage-extract 'share/licenses/*'`. The files are then in `squashfs-root/share/licenses/`. Where the source of the bundled libraries is:
+
+- **Built for QFS:** the tag [`@TAG@`](https://github.com/dvystrcil/OrcaSlicer/tree/@TAG@). The `deps/` recipes pin each library's source, and `deps_src/` holds the vendored ones.
+- **From Ubuntu packages** (for example libmspack, SQLite and zlib): `share/licenses/SYSTEM-PACKAGES.txt` names each source package, its version and its source page. The source of libmspack (GNU LGPL 2.1) is also attached to this release: the `libmspack_*` files.
+- **`uv`**, a prebuilt program for installing Python packages: [astral-sh/uv](https://github.com/astral-sh/uv).
+
+QFS makes use of facilities provided by the Open CASCADE Technology software (OCCT 7.6.1), under the GNU LGPL 2.1 with the Open CASCADE exception. Its licence, exception and notices are in `share/licenses/OCCT/`.
+
+HarmonyOS Sans Fonts are used in QFS (copyright 2021 Huawei Device Co., Ltd.). The files are unmodified. Their licence agreement is in `share/licenses/fonts/HarmonyOS_Sans/`.

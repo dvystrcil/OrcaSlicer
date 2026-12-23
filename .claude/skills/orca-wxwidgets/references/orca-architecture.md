@@ -62,7 +62,7 @@ Contents: [The stack](#the-stack-orcas-gui-is-built-on) ·
 18. `AppConfig` values are strings: match the key's own convention (`"true"/"false"` or `"1"/"0"`);
     `save()` and every write run on the main thread. → [AppConfig](#appconfig)
 19. Every new source file is registered in `src/slic3r/CMakeLists.txt`: `SLIC3R_GUI_SOURCES`, or the
-    `if (WIN32)` / `if (APPLE)` / `if (SLIC3R_CAD)` blocks, or the `GUI/DeviceCore` / `GUI/DeviceTab`
+    `if (WIN32)` / `if (APPLE)` blocks, or the `GUI/DeviceCore` / `GUI/DeviceTab`
     lists. → [Build registration](#build-registration)
 20. A new subsystem whose design is not evident from the code gets `docs/HLSD/<subsystem>.md`; a
     change that invalidates an existing HLSD doc updates it in the same PR. → [Design docs](#design-docs-docshlsd)
@@ -326,8 +326,7 @@ indices: pages come and go per printer and per feature flag.
   "which page" is resolved by id, never by `GetName()` of the window (`MainFrame::select_tab(wxPanel*)`).
 - Every other page is a `LazyPage<…>` created in `MainFrame::init_tabpanel`: Home
   (`WebViewPanel`), Device (`MonitorPanel`), web Device (`PrinterWebView`), Multi-device
-  (`MultiMachinePage`), Project (`ProjectPanel`), Calibration (`CalibrationPanel`), and Design
-  (`DesignPanel`, only under `SLIC3R_CAD` with the feature enabled, order −1 so it is never prebuilt).
+  (`MultiMachinePage`), Project (`ProjectPanel`) and Calibration (`CalibrationPanel`).
 - `MainFrame::show_device` inserts and removes the Device, web Device, Multi-device and Calibration
   pages depending on the printer and on `use_printer_agents`; a removed page stays registered but is
   not prebuilt (its `LazyPage::in_book()` is false).
@@ -755,7 +754,7 @@ ImGui callbacks. ImGui input arrives only through the canvas's own handlers (`Im
   // Right: ImGui from the gizmo / overlay pass, or a sibling of the canvas in the plater layout
   void on_render_input_window(float x, float y, float bottom_limit) override;   // GLGizmoBase
   ```
-  Cite: `docs/HLSD/design-tab.md` (sketch banner "a sibling of the canvas, not a child over it").
+  Cite: `docs/HLSD/design-tab.md` (upstream OrcaSlicer 2.5.0; deleted in this fork) (sketch banner "a sibling of the canvas, not a child over it").
 
 ### NotificationManager
 
@@ -949,7 +948,6 @@ covers everything under `src/slic3r` (`GUI/`, `GUI/Widgets/`, `GUI/Jobs/`, `Util
 |---|---|
 | Windows-only sources | `if (WIN32) list(APPEND SLIC3R_GUI_SOURCES …)` (the vendored `GUI/dark_mode/` code lives there) |
 | macOS Objective-C++ (`.mm`) and their headers | `if (APPLE) list(APPEND SLIC3R_GUI_SOURCES …)` |
-| Design/CAD UI | the `if (SLIC3R_CAD) list(APPEND …)` block; shared code that references it is guarded with `#ifdef SLIC3R_CAD` (the root `CMakeLists.txt` adds the definition) |
 | `GUI/DeviceCore/`, `GUI/DeviceTab/` | their own `CMakeLists.txt`, included with `add_subdirectory`, which `list(APPEND SLIC3R_GUI_SOURCES …)` and re-export it with `PARENT_SCOPE` |
 
 - **Rule:** Keep platform-only sources out of the shared list.
@@ -975,7 +973,6 @@ invalidates it. Planning output stays in the gitignored `docs/superpowers/`. GUI
 |---|---|
 | `docs/HLSD/deferred-page-construction.md` | `Lazy`, `LazyPage`, `StagedBuild`, `IdleScheduler`, `PrebuildQueue`, GL-resource prebuild; rules for reaching lazy objects, unit size, order |
 | `docs/HLSD/keyboard-shortcuts.md` | `KeyChord`, `Shortcut` / `shortcut_table`, `ShortcutRegistry`, contexts and dispatchers, labels, the shortcuts dialog, "Adding a shortcut" |
-| `docs/HLSD/design-tab.md` | the Design (CAD) tab: `SLIC3R_CAD` gate, null-guarded hooks in `GLCanvas3D`, Esc-level contract, generated offer table, project persistence |
 | `docs/HLSD/printer-agent.md` | `NetworkAgent`, `IPrinterAgent`, `ICloudServiceAgent`, `DeviceManager` / `MachineObject` ownership, camera playback boundary |
 
 The other HLSD documents cover slicing features and profile data (for example `preset-cache.md`, which

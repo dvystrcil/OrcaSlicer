@@ -60,6 +60,9 @@ public:
 
 	static void initSysFont();
 
+    // UTF-8 family name of the bundled HarmonyOS Sans SC in a Chinese locale
+    static constexpr const char *HARMONYOS_SANS_CHINESE_NAME = "\xE9\xB8\xBF\xE8\x92\x99\xE9\xBB\x91\xE4\xBD\x93";
+
     static wxFont sysFont(int size, bool bold = false);
 
     static wxSize split_lines(wxDC &dc, int width, const wxString &text, wxString &multiline_text, int max_count = 0);

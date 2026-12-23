@@ -9480,6 +9480,12 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
         } else {
             acceleration = m_config.default_acceleration.get_at(nozzle);
         }
+        // Filament cap for the outer-wall acceleration. It only lowers the value.
+        if (is_external_perimeter(role)) {
+            const size_t filament_idx = get_filament_config_index(m_writer.filament()->id());
+            if (!m_config.filament_outer_wall_max_acceleration.is_nil(filament_idx))
+                acceleration = std::min(acceleration, m_config.filament_outer_wall_max_acceleration.get_at(filament_idx));
+        }
         acceleration_i = (unsigned int)floor(acceleration + 0.5);
     }
 
@@ -9721,6 +9727,14 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
         m_resonance_avoidance = true;
     }
 }
+    // Filament cap for the outer-wall speed. Applied after every other speed rule (small perimeters, scarf joints,
+    // first layer, resonance avoidance), so it holds for every outer-wall move. It only lowers the speed. Overhang
+    // segments are covered too: estimate_extrusion_quality() never lets a point exceed the path speed set here.
+    if (is_external_perimeter(path.role())) {
+        const size_t filament_idx = get_filament_config_index(m_writer.filament()->id());
+        if (!m_config.filament_outer_wall_max_speed.is_nil(filament_idx))
+            speed = std::min(speed, m_config.filament_outer_wall_max_speed.get_at(filament_idx));
+    }
     
     bool requires_segmented_extrusion = false;
     // A uniform fan state can be represented by the normal path-wide marker. Only a

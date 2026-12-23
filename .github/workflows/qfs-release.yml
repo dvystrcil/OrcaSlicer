@@ -1,0 +1,287 @@
+name: QFS release (draft)
+
+# A tag qfs-<orca version>-<n> (for example qfs-2.5.4-1) builds the Linux
+# x86_64 AppImage with the same reusable build as "Linux baseline build",
+# runs its unit tests, and creates a DRAFT GitHub Release with the AppImage
+# renamed to QFS-<orca version>-<n>-x86_64.AppImage plus a .sha256 file.
+#
+# This workflow never publishes. A draft is visible only to people with write
+# access; the owner publishes it by hand. The licensing sign-off in
+# dvystrcil/quality-first-slicer#62 gates that step, not this workflow.
+#
+# The inherited publish_release.yml is upstream's flow (all platforms, a
+# release publisher variable) and is not used here.
+#
+# Same self-hosted runner rules as linux-arc-baseline.yml:
+#   - only a tag push in THIS repository runs it: no pull_request trigger, and
+#     every job is skipped in a fork (pushing a tag needs write access);
+#   - no secrets are passed to the reusable workflows; the only token is the
+#     default GITHUB_TOKEN, with contents: write on the release job alone;
+#   - the runner is unprivileged: the preflight fails the run if it is root
+#     or can use sudo.
+on:
+  push:
+    tags:
+      - 'qfs-*'
+
+# One run per tag. Not the baseline build's group: there a newer pending run
+# replaces an older pending one, which would drop a queued release. The
+# runner set itself (maxRunners: 1) still runs one job at a time.
+concurrency:
+  group: qfs-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  runner-preflight:
+    name: Runner is unprivileged
+    if: github.repository == 'dvystrcil/OrcaSlicer'
+    runs-on: orcaslicer-runner
+    timeout-minutes: 5
+    steps:
+      - name: Not root, no sudo, bounded parallelism
+        shell: bash
+        run: |
+          set -euo pipefail
+          id
+          if [ "$(id -u)" -eq 0 ]; then
+            echo "::error::runner is root; it must be unprivileged"
+            exit 1
+          fi
+          if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+            echo "::error::runner can use sudo; privilege escalation must be disabled"
+            exit 1
+          fi
+          if [ -z "${CMAKE_BUILD_PARALLEL_LEVEL:-}" ]; then
+            echo "::error::CMAKE_BUILD_PARALLEL_LEVEL is unset; the dependency build would use every host core"
+            exit 1
+          fi
+          echo "CMAKE_BUILD_PARALLEL_LEVEL=$CMAKE_BUILD_PARALLEL_LEVEL nproc=$(nproc)"
+          echo "memory limit: $(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo unknown)"
+          df -h "$GITHUB_WORKSPACE" | tail -1
+          echo "RUNNER-PREFLIGHT-OK"
+
+  # Check the tag before the long build: its version must be the one the
+  # build stamps into the AppImage (version.inc), and the release must not
+  # exist yet.
+  release-tag:
+    name: Release tag
+    needs: runner-preflight
+    runs-on: orcaslicer-runner
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      qfs-version: ${{ steps.tag.outputs.qfs-version }}
+      on-baseline: ${{ steps.tag.outputs.on-baseline }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: version.inc
+          sparse-checkout-cone-mode: false
+      - name: Parse and check the tag
+        id: tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^qfs-([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)$ ]]; then
+            echo "::error::tag '$TAG' is not qfs-<orca version>-<n>, for example qfs-2.5.4-1"
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          n="${BASH_REMATCH[2]}"
+          built=$(grep 'set(SoftFever_VERSION' version.inc | cut -d '"' -f2)
+          if [ "$version" != "$built" ]; then
+            echo "::error::tag says OrcaSlicer $version, but version.inc at this commit says $built"
+            exit 1
+          fi
+          # $ENV.TAG is jq, not shell.
+          # shellcheck disable=SC2016
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.tag_name == $ENV.TAG) | .id' | wc -l)
+          if [ "$existing" -ne 0 ]; then
+            echo "::error::a release (draft or published) for $TAG already exists; delete the draft to rebuild it"
+            exit 1
+          fi
+          # A tag off baseline-2.5.4 (a test tag on a throwaway branch) still
+          # builds, so the workflow can be tried before it merges, but its
+          # draft is titled TEST and marked as a pre-release.
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/baseline-2.5.4...$GITHUB_SHA" --jq .status)
+          if [ "$status" = "identical" ] || [ "$status" = "behind" ]; then
+            on_baseline=true
+          else
+            on_baseline=false
+            echo "::warning::$TAG ($GITHUB_SHA) is not on baseline-2.5.4 (compare: $status); the draft will be titled TEST"
+          fi
+          {
+            echo "version=$version"
+            echo "qfs-version=$version-$n"
+            echo "on-baseline=$on_baseline"
+          } >> "$GITHUB_OUTPUT"
+          echo "TAG-OK $TAG version=$version n=$n on-baseline=$on_baseline"
+
+  linux-x86_64:
+    name: Linux x86_64
+    needs: release-tag
+    uses: ./.github/workflows/build_check_cache.yml
+    with:
+      os: orcaslicer-runner
+      build-deps-only: false
+      force-build: false
+
+  # The same job as "Linux x86_64 / Unit Tests" in linux-arc-baseline.yml:
+  # a release ships only a build whose unit tests pass. Keep the two in step.
+  unit-tests-linux-x86_64:
+    name: Linux x86_64 / Unit Tests
+    needs: linux-x86_64
+    if: ${{ !cancelled() && success() }}
+    runs-on: orcaslicer-runner
+    timeout-minutes: 45
+    env:
+      # The runner image sets no locale; the tests need a UTF-8 one.
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github
+            scripts
+            tests
+            resources
+      - name: Restore test artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ github.sha }}-tests-linux-x86_64
+      - name: Unpack and run unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xf build_tests.tar
+          export CTEST_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:?unset on this runner}"
+          ctest --version | head -1
+          scripts/run_unit_tests.sh build/tests Release
+          test -s ctest_results.xml
+          echo "UNIT-TESTS-COMPLETE"
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unit-test-logs-linux-x86_64
+          path: build/tests/**/*.log
+          if-no-files-found: ignore
+
+  draft-release:
+    name: Draft release
+    needs: [release-tag, linux-x86_64, unit-tests-linux-x86_64]
+    if: ${{ !cancelled() && success() }}
+    runs-on: orcaslicer-runner
+    timeout-minutes: 30
+    permissions:
+      contents: write   # create the draft release and upload its assets
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      ORCA_VERSION: ${{ needs.release-tag.outputs.version }}
+      QFS_VERSION: ${{ needs.release-tag.outputs.qfs-version }}
+      ON_BASELINE: ${{ needs.release-tag.outputs.on-baseline }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/qfs-release-notes.md
+            scripts/appimage_licences.py
+          sparse-checkout-cone-mode: false
+      # build_orca.yml names the artifact OrcaSlicer_Linux_ubuntu_2404_V<version>
+      # on a push (the release-tag job checked <version> against version.inc).
+      - name: Download the AppImage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: OrcaSlicer_Linux_ubuntu_2404_V${{ needs.release-tag.outputs.version }}
+          path: dist-in
+      - name: Rename, checksum and write the notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v gh >/dev/null || { echo "::error::gh is not installed on this runner"; exit 1; }
+          mapfile -t found < <(find dist-in -type f -name '*.AppImage')
+          if [ "${#found[@]}" -ne 1 ]; then
+            echo "::error::expected one AppImage in the artifact, found ${#found[@]}"
+            exit 1
+          fi
+          appimage="QFS-$QFS_VERSION-x86_64.AppImage"
+          mkdir -p dist
+          mv "${found[0]}" "dist/$appimage"
+          chmod +x "dist/$appimage"
+          ( cd dist && sha256sum "$appimage" > "$appimage.sha256" && sha256sum -c "$appimage.sha256" )
+          # The values are checked by the tag regex, so they hold no sed
+          # metacharacters other than '.'.
+          sed -e "s|@TAG@|$TAG|g" \
+              -e "s|@QFS_VERSION@|$QFS_VERSION|g" \
+              -e "s|@ORCA_VERSION@|$ORCA_VERSION|g" \
+              -e "s|@APPIMAGE@|$appimage|g" \
+              .github/qfs-release-notes.md > dist/notes.md
+          if grep -n '@[A-Z_]*@' dist/notes.md; then
+            echo "::error::release notes still hold a placeholder"
+            exit 1
+          fi
+          ls -l dist
+      # libmspack is LGPL-2.1 and comes from an Ubuntu package, so its source is not in
+      # the tag. Attach the source package of the version this AppImage holds.
+      - name: Check the stamped version and fetch the libmspack source
+        shell: bash
+        run: |
+          set -euo pipefail
+          appimage="$PWD/dist/QFS-$QFS_VERSION-x86_64.AppImage"
+          mkdir -p unpacked
+          ( cd unpacked && env -u GH_TOKEN "$appimage" --appimage-extract 'share/licenses/SYSTEM-PACKAGES.txt' >/dev/null
+            env -u GH_TOKEN "$appimage" --appimage-extract 'bin/orca-slicer' >/dev/null )
+          # The About window shows the version stamped into the program (GitCommitHash.cmake).
+          if ! grep -qF -- "$QFS_VERSION" unpacked/squashfs-root/bin/orca-slicer; then
+            echo "::error::the program in the AppImage does not say it is QFS $QFS_VERSION"
+            exit 1
+          fi
+          python3 scripts/appimage_licences.py fetch-source --out dist/source \
+            --packages unpacked/squashfs-root/share/licenses/SYSTEM-PACKAGES.txt libmspack
+          ls -l dist/source
+      - name: Create the draft release
+        shell: bash
+        run: |
+          set -euo pipefail
+          appimage="QFS-$QFS_VERSION-x86_64.AppImage"
+          title="QFS $QFS_VERSION"
+          assets=("dist/$appimage" "dist/$appimage.sha256" dist/source/libmspack_*)
+          extra=()
+          if [ "$ON_BASELINE" != "true" ]; then
+            title="TEST $title (not on baseline-2.5.4)"
+            extra+=(--prerelease)
+          fi
+          # --draft is the whole point: nothing here can make a public release.
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "$title" --notes-file dist/notes.md "${extra[@]}" \
+            "${assets[@]}"
+          # Check what was created. List, because the by-tag endpoint hides drafts.
+          # shellcheck disable=SC2016
+          mapfile -t ids < <(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.tag_name == $ENV.TAG) | .id')
+          if [ "${#ids[@]}" -ne 1 ]; then
+            echo "::error::expected one release for $TAG, found ${#ids[@]}"
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/${ids[0]}" --jq '{draft, name, assets: [.assets[].name]}'
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/${ids[0]}" --jq '.draft')" != "true" ]; then
+            echo "::error::the release for $TAG is not a draft"
+            exit 1
+          fi
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/${ids[0]}" --jq '.assets | length')" -ne "${#assets[@]}" ]; then
+            echo "::error::the draft does not have all ${#assets[@]} assets"
+            exit 1
+          fi
+          echo "DRAFT-RELEASE-OK $TAG"

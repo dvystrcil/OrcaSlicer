@@ -1,6 +1,8 @@
 #include "Moonraker.hpp"
 
+#include <cstdint>
 #include <exception>
+#include <optional>
 #include <sstream>
 
 #include <boost/format.hpp>
@@ -170,6 +172,16 @@ bool Moonraker::get_storage(wxArrayString &storage_path, wxArrayString &storage_
     .perform_sync();
 
     return got_any;
+}
+
+std::optional<std::uint64_t> Moonraker::get_free_space(const std::string &storage) const
+{
+    auto http = Http::get(make_url("server/files/directory?path=" + Http::url_encode(storage.empty() ? "gcodes" : storage)));
+    set_auth(http);
+#ifdef WIN32
+    http.ssl_revoke_best_effort(m_ssl_revoke_best_effort);
+#endif
+    return fetch_moonraker_free_space(http);
 }
 
 bool Moonraker::start_print(wxString &error_msg, const std::string &filename, const std::string &plateindex) const

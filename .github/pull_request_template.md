@@ -1,3 +1,9 @@
+<!--
+Quality-First Slicer fork: target baseline-2.5.4. Link the quality-first-slicer issue or decision this serves,
+and say how you checked it (commands and results). See
+https://github.com/dvystrcil/quality-first-slicer/blob/main/CONTRIBUTING.md
+-->
+
 # Description
 
 <!--

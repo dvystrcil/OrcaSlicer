@@ -1,6 +1,7 @@
 #include "GLGizmoEmboss.hpp"
 #include "EmbossStyleManager.hpp"
 #include "slic3r/GUI/GLCanvas3D.hpp"
+#include "slic3r/GUI/Widgets/Label.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/ImGuiWrapper.hpp"
 #include "slic3r/GUI/Shortcuts.hpp"
@@ -549,9 +550,9 @@ void add_style_for_default_text(EmbossStyles &styles)
 
     // Sarabun ships as Medium and SemiBold only. Windows lists such weights as families of their own,
     // "Sarabun Medium" and "Sarabun SemiBold", so the plain family name is not a valid face name there.
-    for (const char *face_name : {"HarmonyOS Sans SC", "NanumGothic", "Sarabun", "Sarabun Medium"}) {
+    for (const char *face_name : {"HarmonyOS Sans SC", Label::HARMONYOS_SANS_CHINESE_NAME, "NanumGothic", "Sarabun", "Sarabun Medium"}) {
         wxFont wx_font = *wxNORMAL_FONT;
-        if (!wx_font.SetFaceName(face_name))
+        if (!wx_font.SetFaceName(wxString::FromUTF8(face_name)))
             continue;
         EmbossStyle style = WxFontUtils::create_emboss_style(wx_font, _u8L("Default font"));
         if (can_write(style, text)) {

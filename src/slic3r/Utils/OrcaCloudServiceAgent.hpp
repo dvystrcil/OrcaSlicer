@@ -2,11 +2,13 @@
 #define __ORCA_CLOUD_SERVICE_AGENT_HPP__
 
 #include "CloudProvider.hpp"
+#include "CloudServerUrl.hpp"
 #include "ICameraSignalingChannel.hpp"
 #include "ICloudServiceAgent.hpp"
 #include "bambu_networking.hpp"
 #include <cstdlib>
 #include "libslic3r/ProjectTask.hpp"
+#include "libslic3r/Utils.hpp" // QFS_DATA_DIR_NAME
 #include <string>
 #include <map>
 #include <mutex>
@@ -67,6 +69,10 @@ namespace secret_constants {
     // additionally covers the ".tmp" staging file the token is written to before its atomic
     // rename, so plugins can read neither.
     constexpr const char* USER_SECRET_FILENAME = "orca_refresh_token.sec";
+    // The OS keychain service (wxSecretStore) the refresh token is saved under. Orca QFS: apart from
+    // stock OrcaSlicer's "OrcaSlicer/Auth", because OrcaCloud rotates the token on every refresh and a
+    // shared entry would sign the other app out. A stock entry is not migrated: QFS signs in once.
+    constexpr const char* SECRET_STORE_SERVICE = QFS_DATA_DIR_NAME "/Auth";
 } // namespace secret_constants
 
 // ============================================================================
@@ -160,7 +166,10 @@ public:
     void set_api_base_url(const std::string& url);
     void set_auth_base_url(const std::string& url);
     void set_cloud_base_url(const std::string& url);
-    std::string get_cloud_base_url() const { return cloud_base_url; }
+    std::string get_cloud_base_url() const { return cloud_url(); }
+    // The three base URLs now in use, and the compiled defaults Reset restores.
+    CloudServerUrls        current_urls() const;
+    static CloudServerUrls default_urls();
     void set_use_encrypted_token_file(bool use);
     bool get_use_encrypted_token_file() const;
 
@@ -447,9 +456,16 @@ private:
     // Member variables - configuration
     std::string log_dir;
     std::string config_dir;
+    // The Login dialog can change the base URLs on the UI thread while worker threads (health
+    // check, sync, token refresh) build requests from them, so they are only read through the
+    // copying getters below and only written under urls_mutex.
+    mutable std::mutex urls_mutex;
     std::string api_base_url;
     std::string auth_base_url;
     std::string cloud_base_url;
+    std::string api_url() const;
+    std::string auth_url() const;
+    std::string cloud_url() const;
     std::string country_code;
     std::map<std::string, std::string> extra_headers;
     std::map<std::string, std::string> auth_headers;

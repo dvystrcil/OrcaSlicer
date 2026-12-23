@@ -34,6 +34,7 @@ add_executable(${_TEST_NAME}_tests
     test_staged_build.cpp
     test_network_versions.cpp
     test_orca_cloud_agent.cpp
+    test_cloud_server_url.cpp
     test_action_source.cpp
     test_option_state_registry.cpp
     test_plugin_host_api.cpp
@@ -62,6 +63,7 @@ add_executable(${_TEST_NAME}_tests
     test_speed_dial_dismiss.cpp
     test_speed_dial_position.cpp
     test_texture_color_palette.cpp
+    test_theme_json.cpp
     test_texture_island_view.cpp
     test_timelapse_codecs.cpp
     test_file_url.cpp
@@ -72,9 +74,6 @@ add_executable(${_TEST_NAME}_tests
     ../fff_print/test_helpers.cpp
     )
 
-if (SLIC3R_CAD)
-    target_sources(${_TEST_NAME}_tests PRIVATE test_design_sketch_tool.cpp)
-endif ()
 
 if (MSVC)
     target_link_libraries(${_TEST_NAME}_tests Setupapi.lib)

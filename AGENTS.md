@@ -58,6 +58,10 @@ ctest --test-dir ./tests/fff_print -C Release
 - Profile/format changes need version migration handling
 - Dependencies built separately in `deps/build/`, then linked to main app
 
+## Errors and warnings (QFS)
+
+Every error or warning a user sees names the cause and gives one next step. Never guess a cause: an unrecognised error keeps its original text. Read the full rule before adding or changing one: [quality-first-slicer AGENTS.md, "Errors and warnings"](https://github.com/dvystrcil/quality-first-slicer/blob/main/AGENTS.md#errors-and-warnings).
+
 ## Pull requests
 
 Before opening a pull request or posting on GitHub, read [CONTRIBUTING.md](CONTRIBUTING.md), including its "If you are an AI agent" section.

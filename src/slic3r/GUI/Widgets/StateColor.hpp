@@ -7,6 +7,7 @@
 #include <wx/colour.h>
 
 #include <map>
+#include <string>
 #include <wx/string.h>
 
 class StateColor
@@ -37,6 +38,9 @@ public:
     static void SetDarkMode(bool dark);
 
     static std::map<wxColour, wxColour> const & GetDarkMap();
+    // Replace the dark-mode colour of known light-mode keys ("#RRGGBB" -> "#RRGGBB"), e.g. from a theme.json.
+    // Returns one warning per key that is not in the table; those keys are skipped.
+    static std::vector<std::string> ApplyDarkColorOverrides(std::map<std::string, std::string> const &overrides);
     static wxColour darkModeColorFor(wxColour const &color);
     static wxColour lightModeColorFor(wxColour const &color);
 

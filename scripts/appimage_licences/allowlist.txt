@@ -1,0 +1,5 @@
+# Components that need no licence file in the AppImage. One per line:
+#   <component or bundled file path>  <reason>
+# scripts/appimage_licences.py check fails on an entry without a reason.
+deps_src/hints  QFS's own code (the hintsToPot build tool); covered by QualityFirstSlicer/LICENSE.txt
+web/json2  Douglas Crockford's json2.js: public domain, no notice required (https://github.com/douglascrockford/JSON-js)

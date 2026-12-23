@@ -36,6 +36,7 @@
 #include <boost/asio/ip/basic_endpoint.hpp>
 #include <boost/chrono/duration.hpp>
 #include <boost/filesystem/operations.hpp>
+#include <boost/filesystem/path.hpp>
 #include <boost/filesystem/directory.hpp>
 #include <boost/format/exceptions.hpp>
 #include <boost/filesystem/file_status.hpp>
@@ -63,6 +64,7 @@
 #include <cstdio>
 #include <libslic3r/Config.hpp>
 #include "slic3r/GUI/Widgets/StateColor.hpp"
+#include "slic3r/GUI/Widgets/ThemeJson.hpp"
 #include <ostream>
 #include <new>
 #include "libslic3r/Exception.hpp"
@@ -2787,7 +2789,10 @@ void GUI_App::init_app_config()
             set_data_dir(app_data_dir_path.string());
         }
         else{
-            std::string data_dir = wxStandardPaths::Get().GetUserDataDir().ToUTF8().data();
+            // Orca QFS: GetUserDataDir() is <per-user application data>/SLIC3R_APP_KEY, the folder of a stock
+            // OrcaSlicer. Keep its parent and use the QFS folder name instead.
+            const boost::filesystem::path wx_user_data_dir(wxStandardPaths::Get().GetUserDataDir().ToUTF8().data());
+            std::string data_dir = qfs_data_dir_in(wx_user_data_dir.parent_path().string());
             //BBS create folder if not exists
             boost::filesystem::path data_dir_path(data_dir);
             set_data_dir(data_dir);
@@ -3309,13 +3314,17 @@ bool GUI_App::on_init_inner()
         wxString::Format(_L("Resources path does not exist or is not a directory: %s"), resources_dir));
 
 #ifdef __linux__
-    if (! check_old_linux_datadir(GetAppName())) {
+    if (! check_old_linux_datadir(QFS_DATA_DIR_NAME)) {
         std::cerr << "Quitting, user chose to move their data to new location." << std::endl;
         return false;
     }
 #endif
 
     BOOST_LOG_TRIVIAL(info) << get_system_info();
+
+    // Orca QFS: a theme-guide theme.json in the data dir overrides the dark-mode colour table. Load it before any
+    // widget is built: many widgets resolve StateColor::darkModeColorFor() once, at construction.
+    load_theme_json_file((boost::filesystem::path(data_dir()) / "theme.json").string());
 
 // initialize label colors and fonts
     init_label_colours();

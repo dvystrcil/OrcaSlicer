@@ -405,6 +405,15 @@ TEST_CASE("Logging out leaves a secret this instance could not read alone", "[Or
     CHECK(fs::exists(secret_file(dir.path())));
 }
 
+TEST_CASE("The keychain entry for the refresh token is apart from stock OrcaSlicer's", "[OrcaCloudServiceAgent]")
+{
+    // Stock OrcaSlicer saves its refresh token under "OrcaSlicer/Auth". OrcaCloud rotates the token on
+    // every refresh, so a shared entry would sign the other app out.
+    const std::string service = secret_constants::SECRET_STORE_SERVICE;
+    CHECK(service == "QualityFirstSlicer/Auth");
+    CHECK(service != "OrcaSlicer/Auth");
+}
+
 TEST_CASE("Orca cloud flat session resolves display name consistently", "[OrcaCloudServiceAgent]")
 {
     CHECK(resolved_display_name(flat_session_json({
