@@ -4,7 +4,9 @@
 #   notice  copy the comment block this source file starts with, as <file>.notice.txt
 #   so      bundled shared libraries built by deps/ whose file name matches the glob
 #           belong to <component>
-#   path    bundled ELF files whose path in the AppDir matches the glob belong to <component>
+#   path    bundled ELF files, fonts and web libraries whose path in the AppDir matches the
+#           glob belong to <component>
+#   sha256  <digest> <path in the AppDir>: the check fails when this file is another one
 # Paths start with @licences/ (share/licenses of the deps install tree), @deps/ (the deps
 # build tree) or @repo/ (the repo root).
 
@@ -56,3 +58,34 @@ uv path resources/tools/uv/*
 # The CPython runtime staged in lib/python/ comes from the python3 dep; libpython is
 # bundled from there into lib/orca-runtime.
 python3 path lib/python/*
+
+# Its Rust crates: written by scripts/appimage_licences/uv_crates.py from uv's Cargo.lock.
+uv file @repo/scripts/appimage_licences/texts/uv/RUST-CRATES.txt
+
+# Fonts in resources/fonts/. HarmonyOS Sans: unmodified files of openharmony/resources at
+# commit a52632e5d3901cc860b87fe923142077de194b42, whose LICENSE_Fonts allows no other.
+fonts/HarmonyOS_Sans path resources/fonts/HarmonyOS_Sans_*
+fonts/HarmonyOS_Sans file @repo/resources/fonts/HarmonyOS_Sans_LICENSE.txt
+fonts/HarmonyOS_Sans sha256 2deabf97eaf17958dc24746b922779d9913008526daf1c853903547505a8f9ca resources/fonts/HarmonyOS_Sans_SC_Regular.ttf
+fonts/HarmonyOS_Sans sha256 9aa37f5edd6bf15af8b8b1655b8455753cd61abaf5d53454d4966261923b6c61 resources/fonts/HarmonyOS_Sans_SC_Bold.ttf
+fonts/NanumGothic path resources/fonts/NanumGothic-*
+fonts/NanumGothic file @repo/resources/fonts/OFL.txt
+fonts/Sarabun path resources/fonts/Sarabun-*
+fonts/Sarabun file @repo/resources/fonts/Sarabun_OFL.txt
+
+# Web libraries in resources/web/include/. The texts are from each project's release tag.
+web/jquery path resources/web/include/jquery-*
+web/jquery file @repo/scripts/appimage_licences/texts/web/jquery/LICENSE.txt
+web/json2 path resources/web/include/json2.js
+web/swiper path resources/web/include/swiper/*
+web/swiper file @repo/resources/web/include/swiper/LICENSE
+web/viewer path resources/web/include/viewer/*
+web/viewer file @repo/scripts/appimage_licences/texts/web/viewer/LICENSE-viewerjs-1.5.0
+web/viewer file @repo/scripts/appimage_licences/texts/web/viewer/LICENSE-viewer-0.5.0
+web/xterm path resources/web/include/xterm/*
+web/xterm file @repo/scripts/appimage_licences/texts/web/xterm/LICENSE
+web/xterm file @repo/scripts/appimage_licences/texts/web/xterm/LICENSE-addon-fit
+# The app's own scripts and styles.
+QualityFirstSlicer path resources/web/include/global.css
+QualityFirstSlicer path resources/web/include/globalapi.js
+QualityFirstSlicer path resources/web/include/i18n.js
