@@ -1,7 +1,9 @@
-# clang-cl cannot emit some OCCT sources for ARM64 (llvm/llvm-project#62081).
-# cl and clang-cl share an ABI.
+# clang-cl cannot emit some OCCT sources for ARM64 (llvm/llvm-project#62081), and clang-cl 22
+# frees arrays of polymorphic objects at the wrong address (llvm/llvm-project#183255). OCCT 7.6
+# holds such arrays, so importing a STEP file with a security classification, which Rhino
+# writes, corrupts the heap. OCCT 7.8 no longer uses them. cl and clang-cl share an ABI.
 set(_occt_compiler_args "")
-if ("${DEPS_ARCH}" STREQUAL "arm64" AND CMAKE_CXX_COMPILER_ID STREQUAL Clang)
+if (WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL Clang)
     set(_occt_compiler_args -DCMAKE_C_COMPILER:STRING=cl -DCMAKE_CXX_COMPILER:STRING=cl)
 endif ()
 
