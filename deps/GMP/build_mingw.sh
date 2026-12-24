@@ -26,8 +26,10 @@ configure)
     command -v gcc make m4
     gcc --version | head -1
     # A plain x86-64 build: without --build, GMP takes the CPU of the build machine.
+    # Both libraries need the same printf, or MPFR's formatted output is wrong (MPFR's INSTALL).
+    # With UCRT, only MPFR would turn MinGW-w64's own on.
     ./configure --build=x86_64-w64-mingw32 --prefix="$prefix" --enable-shared --disable-static \
-        CC="gcc -static-libgcc" CFLAGS="-O2 -fomit-frame-pointer" "$@" ||
+        CC="gcc -static-libgcc -D__USE_MINGW_ANSI_STDIO=1" CFLAGS="-O2 -fomit-frame-pointer" "$@" ||
         { tail -40 config.log >&2; exit 1; }
     # Parts of the MinGW-w64 runtime are linked into the DLL. Its texts lie here, so that
     # licence_texts.cmake ships them with the library's own.
@@ -39,7 +41,8 @@ build)
     PATH=$(cygpath -u "$1")/bin:$PATH
     make -j"$jobs" "${no_regen[@]}"
     if [ -n "${ORCA_DEPS_CHECK:-}" ]; then
-        make -j"$jobs" "${no_regen[@]}" check
+        make -j"$jobs" "${no_regen[@]}" check ||
+            { find . -name test-suite.log -exec cat {} + >&2; exit 1; }
         echo "LIBRARY-CHECK-COMPLETE"
     fi
     ;;
