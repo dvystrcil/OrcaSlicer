@@ -532,7 +532,7 @@ if ((LINUX AND NOT FLATPAK) OR MSVC)
         if (MSVC AND _dep STREQUAL "Qhull")
             continue () # not built, see _dep_list
         endif ()
-        if (MSVC AND _dep MATCHES "^(GMP|MPFR)$")
+        if (MSVC AND _dep MATCHES "^(GMP|MPFR)$" AND NOT "${DEPS_ARCH}" STREQUAL "x64")
             # Prebuilt files in this repo. gmp.README names the LGPL 3, whose text only MPFR has.
             string(TOLOWER "${_dep}" _low)
             set(_files "${_low}.README|${_low}.COPYING|../../MPFR/mpfr/mpfr.COPYING.LESSER")

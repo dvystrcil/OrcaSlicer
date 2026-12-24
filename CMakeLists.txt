@@ -1095,8 +1095,16 @@ function(orcaslicer_copy_dlls target config postfix output_dlls)
         message ("set out_dir to CMAKE_CURRENT_BINARY_DIR: ${_out_dir}")
     endif ()
 
-    file(COPY ${TOP_LEVEL_PROJECT_DIR}/deps/GMP/gmp/lib/win-${_arch}/libgmp-10.dll
-            ${TOP_LEVEL_PROJECT_DIR}/deps/MPFR/mpfr/lib/win-${_arch}/libmpfr-4.dll
+    # Built from source on x64, prebuilt in the repo elsewhere (deps/GMP, deps/MPFR).
+    if (_arch STREQUAL "x64")
+        set(_mpfr_name libmpfr-6.dll)
+        set(_gmp_mpfr_dlls ${CMAKE_PREFIX_PATH}/bin/libgmp-10.dll ${CMAKE_PREFIX_PATH}/bin/${_mpfr_name})
+    else ()
+        set(_mpfr_name libmpfr-4.dll)
+        set(_gmp_mpfr_dlls ${TOP_LEVEL_PROJECT_DIR}/deps/GMP/gmp/lib/win-${_arch}/libgmp-10.dll
+            ${TOP_LEVEL_PROJECT_DIR}/deps/MPFR/mpfr/lib/win-${_arch}/${_mpfr_name})
+    endif ()
+    file(COPY ${_gmp_mpfr_dlls}
             ${TOP_LEVEL_PROJECT_DIR}/deps/WebView2/lib/win-${_arch}/WebView2Loader.dll
         DESTINATION ${_out_dir})
 
@@ -1133,7 +1141,7 @@ function(orcaslicer_copy_dlls target config postfix output_dlls)
 
     set(_dll_list
         ${_out_dir}/libgmp-10.dll
-        ${_out_dir}/libmpfr-4.dll
+        ${_out_dir}/${_mpfr_name}
         ${_out_dir}/WebView2Loader.dll
 
         ${_out_dir}/avformat-61.dll

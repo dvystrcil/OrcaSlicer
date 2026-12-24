@@ -116,11 +116,8 @@ README_WINDOWS = {
     "manifests": """\
 BUNDLED-LIBRARIES.txt names the component of every program file, font and web library.
 """,
-    "sources": """GMP 5.0.1 and
-MPFR 3.0.0 are prebuilt libraries that the OrcaSlicer source tree holds; the GNU project has
-their source: https://ftp.gnu.org/gnu/gmp/gmp-5.0.1.tar.bz2 and
-https://ftp.gnu.org/gnu/mpfr/mpfr-3.0.0.tar.bz2. WebView2Loader.dll and the Visual C++ runtime
-come from Microsoft. """,
+    "sources": """WebView2Loader.dll
+and the Visual C++ runtime come from Microsoft. """,
 }
 
 

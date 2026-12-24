@@ -51,6 +51,18 @@ if (CMAKE_GENERATOR MATCHES "Visual Studio" AND CMAKE_CXX_COMPILER_ID STREQUAL "
     set(DEP_LLD_FORCE_MULTIPLE "-DCMAKE_EXE_LINKER_FLAGS:STRING=${CMAKE_EXE_LINKER_FLAGS} /FORCE:MULTIPLE")
 endif ()
 
+# GMP, MPFR and FFmpeg have configure scripts, which need a POSIX shell. Look in MSYS2 only,
+# because the bash.exe on PATH is often WSL's. cl and lib come from the developer environment
+# that build_win.bat -x sets up.
+if ("${DEPS_ARCH}" STREQUAL "x64")
+    set(MSYS2_ROOT "C:/msys64" CACHE PATH "MSYS2 installation that builds GMP, MPFR and FFmpeg")
+    find_program(MSYS2_BASH bash PATHS "${MSYS2_ROOT}/usr/bin" NO_DEFAULT_PATH)
+    if (NOT MSYS2_BASH)
+        message(FATAL_ERROR "${MSYS2_ROOT}/usr/bin/bash.exe does not exist. Install MSYS2 and, in it, "
+            "pacman -S make diffutils nasm m4 mingw-w64-ucrt-x86_64-gcc, or set MSYS2_ROOT.")
+    endif ()
+endif ()
+
 if (${DEP_DEBUG})
     set(DEP_BOOST_DEBUG "debug")
 else ()

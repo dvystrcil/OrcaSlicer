@@ -35,15 +35,6 @@ if (TARGET dep_OpenSSL)
 endif()
 
 if (MSVC AND "${DEPS_ARCH}" STREQUAL "x64")
-    # FFmpeg's configure needs a POSIX shell, make and nasm: MSYS2 with
-    # "pacman -S make diffutils nasm". Look in MSYS2 only, because the bash.exe on PATH is
-    # often WSL's. cl comes from the developer environment that build_win.bat -x sets up.
-    set(MSYS2_ROOT "C:/msys64" CACHE PATH "MSYS2 installation that builds FFmpeg")
-    find_program(MSYS2_BASH bash PATHS "${MSYS2_ROOT}/usr/bin" NO_DEFAULT_PATH)
-    if (NOT MSYS2_BASH)
-        message(FATAL_ERROR "FFmpeg needs MSYS2, and ${MSYS2_ROOT}/usr/bin/bash.exe does not exist. "
-            "Install MSYS2 with its packages make, diffutils and nasm, or set MSYS2_ROOT.")
-    endif ()
     set(_ffmpeg_msvc ${MSYS2_BASH} ${CMAKE_CURRENT_LIST_DIR}/build_msvc.sh)
 
     ExternalProject_Add(dep_FFMPEG

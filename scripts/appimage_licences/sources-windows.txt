@@ -9,10 +9,8 @@ QualityFirstSlicer path OrcaSlicer.dll
 OCCT path TK*.dll
 FFMPEG path av*.dll
 FFMPEG path sw*.dll
-
-# Prebuilt libraries in deps/GMP and deps/MPFR.
 GMP path libgmp-10.dll
-MPFR path libmpfr-4.dll
+MPFR path libmpfr-6.dll
 
 # deps/WebView2: Microsoft.Web.WebView2 1.0.3351.48 from nuget.org, and the texts from there.
 WebView2 path WebView2Loader.dll
