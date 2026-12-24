@@ -1,12 +1,9 @@
-# Intel IPP / IPP-ICV is x86/x64 only — there is no ARM64 build, so enabling it
-# leaves ~200 unresolved ippicv* externals at link time on Windows ARM64.
-if (MSVC AND NOT "${DEPS_ARCH}" STREQUAL "arm64")
-    set(_use_IPP "-DWITH_IPP=ON")
-    if (DEP_DEBUG)
-        set(_options "FORWARD_CONFIG")
-    endif ()
+# Intel's IPP-ICV is a closed-source binary that OpenCV downloads and links on x64, so QFS
+# (AGPL-3.0) leaves it out on every platform.
+set(_use_IPP "-DWITH_IPP=OFF")
+if (MSVC AND NOT "${DEPS_ARCH}" STREQUAL "arm64" AND DEP_DEBUG)
+    set(_options "FORWARD_CONFIG")
 else ()
-    set(_use_IPP "-DWITH_IPP=OFF")
     set(_options "")
 endif ()
 
