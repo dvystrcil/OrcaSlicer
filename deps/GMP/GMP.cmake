@@ -5,7 +5,30 @@ if (IN_GIT_REPO)
     set(GMP_DIRECTORY_FLAG --directory ${BINARY_DIR_REL}/dep_GMP-prefix/src/dep_GMP)
 endif ()
 
-if (MSVC)
+# One source for every platform that builds GMP.
+# 6.3.0 is the first release whose arm64 assembly avoids x18, which macOS
+# reserves and zeroes on every return to user space; 6.2.1 crashes on Apple
+# silicon whenever CGAL falls back to exact arithmetic.
+set(_gmp_source
+    URL https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
+        https://github.com/SoftFever/OrcaSlicer_deps/releases/download/gmp-6.3.0/gmp-6.3.0.tar.xz
+    URL_HASH SHA256=a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898
+    DOWNLOAD_DIR ${DEP_DOWNLOAD_DIR}/GMP
+    PATCH_COMMAND git apply ${GMP_DIRECTORY_FLAG} --verbose ${CMAKE_CURRENT_LIST_DIR}/0001-GMP_GCC15.patch
+    BUILD_IN_SOURCE ON
+)
+
+if (MSVC AND "${DEPS_ARCH}" STREQUAL "x64")
+    set(_gmp_mingw ${MSYS2_BASH} ${CMAKE_CURRENT_LIST_DIR}/build_mingw.sh)
+    ExternalProject_Add(dep_GMP
+        ${_gmp_source}
+        CONFIGURE_COMMAND ${_gmp_mingw} configure "${DESTDIR}"
+        BUILD_COMMAND     ${_gmp_mingw} build
+        INSTALL_COMMAND   ${_gmp_mingw} install "${DESTDIR}" gmp
+    )
+
+elseif (MSVC)
+    # Prebuilt files, for architectures that QFS does not support.
     set(_output  ${DESTDIR}/include/gmp.h
                  ${DESTDIR}/lib/libgmp-10.lib
                  ${DESTDIR}/bin/libgmp-10.dll)
@@ -59,16 +82,8 @@ else ()
         set(_cross_compile_arg --host=${TOOLCHAIN_PREFIX})
     endif ()
 
-    # 6.3.0 is the first release whose arm64 assembly avoids x18, which macOS
-    # reserves and zeroes on every return to user space; 6.2.1 crashes on Apple
-    # silicon whenever CGAL falls back to exact arithmetic.
     ExternalProject_Add(dep_GMP
-        URL https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
-            https://github.com/SoftFever/OrcaSlicer_deps/releases/download/gmp-6.3.0/gmp-6.3.0.tar.xz
-        URL_HASH SHA256=a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898
-        DOWNLOAD_DIR ${DEP_DOWNLOAD_DIR}/GMP
-        PATCH_COMMAND git apply ${GMP_DIRECTORY_FLAG} --verbose ${CMAKE_CURRENT_LIST_DIR}/0001-GMP_GCC15.patch
-        BUILD_IN_SOURCE ON
+        ${_gmp_source}
         CONFIGURE_COMMAND  env "CC=${CMAKE_C_COMPILER}" "CXX=${CMAKE_CXX_COMPILER}" "CFLAGS=${_gmp_ccflags}" "CXXFLAGS=${_gmp_ccflags}" "LDFLAGS=${CMAKE_EXE_LINKER_FLAGS}" ./configure ${_cross_compile_arg} --enable-shared=no --enable-cxx=yes --enable-static=yes "--prefix=${DESTDIR}" ${_gmp_build_tgt}
         BUILD_COMMAND     make -j
         INSTALL_COMMAND   make install

@@ -1,6 +1,26 @@
 set(_srcdir ${CMAKE_CURRENT_LIST_DIR}/mpfr)
 
-if (MSVC)
+# One source for every platform that builds MPFR.
+set(_mpfr_source
+    URL https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.bz2
+        https://www.mpfr.org/mpfr-4.2.2/mpfr-4.2.2.tar.bz2
+    URL_HASH SHA256=9ad62c7dc910303cd384ff8f1f4767a655124980bb6d8650fe62c815a231bb7b
+    DOWNLOAD_DIR ${DEP_DOWNLOAD_DIR}/MPFR
+    BUILD_IN_SOURCE ON
+    DEPENDS dep_GMP
+)
+
+if (MSVC AND "${DEPS_ARCH}" STREQUAL "x64")
+    set(_mpfr_mingw ${MSYS2_BASH} ${CMAKE_CURRENT_LIST_DIR}/../GMP/build_mingw.sh)
+    ExternalProject_Add(dep_MPFR
+        ${_mpfr_source}
+        CONFIGURE_COMMAND ${_mpfr_mingw} configure "${DESTDIR}" "--with-gmp=${DESTDIR}"
+        BUILD_COMMAND     ${_mpfr_mingw} build
+        INSTALL_COMMAND   ${_mpfr_mingw} install "${DESTDIR}" mpfr
+    )
+
+elseif (MSVC)
+    # Prebuilt files, for architectures that QFS does not support.
     set(_output  ${DESTDIR}/include/mpfr.h
                  ${DESTDIR}/include/mpf2mpfr.h
                  ${DESTDIR}/lib/libmpfr-4.lib 
@@ -25,15 +45,10 @@ else ()
     endif ()
 
     ExternalProject_Add(dep_MPFR
-        URL https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.bz2
-            https://www.mpfr.org/mpfr-4.2.2/mpfr-4.2.2.tar.bz2
-        URL_HASH SHA256=9ad62c7dc910303cd384ff8f1f4767a655124980bb6d8650fe62c815a231bb7b
-        DOWNLOAD_DIR ${DEP_DOWNLOAD_DIR}/MPFR
-        BUILD_IN_SOURCE ON
+        ${_mpfr_source}
         CONFIGURE_COMMAND autoreconf -f -i && 
                           env "CC=${CMAKE_C_COMPILER}" "CXX=${CMAKE_CXX_COMPILER}" "CFLAGS=${_gmp_ccflags}" "CXXFLAGS=${_gmp_ccflags}" "LDFLAGS=${CMAKE_EXE_LINKER_FLAGS}" ./configure ${_cross_compile_arg} --prefix=${DESTDIR} --enable-shared=no --enable-static=yes --with-gmp=${DESTDIR} ${_gmp_build_tgt}
         BUILD_COMMAND make -j
         INSTALL_COMMAND make install
-        DEPENDS dep_GMP
     )
 endif ()

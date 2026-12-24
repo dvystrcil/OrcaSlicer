@@ -65,12 +65,12 @@ jobs:
         with:
           cmakeVersion: "~4.3.0"
 
-      # MSYS2 is on the runner image without these. FFmpeg's configure and makefiles use them.
-      - name: Install the build tools of FFmpeg
+      # MSYS2 is on the runner image without these.
+      - name: Install the build tools of GMP, MPFR and FFmpeg
         if: steps.cache.outputs.cache-hit != 'true' || inputs.deps-target
         shell: pwsh
         run: |
-          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed --noprogressbar make diffutils nasm
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed --noprogressbar make diffutils nasm m4 mingw-w64-ucrt-x86_64-gcc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build the dependencies
@@ -78,6 +78,8 @@ jobs:
         shell: pwsh
         env:
           DEPS_TARGET: ${{ inputs.deps-target }}
+          # GMP and MPFR then run their own tests too, which takes long.
+          ORCA_DEPS_CHECK: ${{ inputs.deps-target }}
         run: |
           # OpenSSL needs a native Perl; Git's own does not work.
           if (-not (Test-Path C:\Strawberry\perl\bin\perl.exe)) { throw "Strawberry Perl is not on this runner image." }

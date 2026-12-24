@@ -734,7 +734,7 @@ class WindowsLicencesTest(unittest.TestCase):
         for rel, component in {
                 "orca-slicer.exe": "QualityFirstSlicer", "OrcaSlicer.dll": "QualityFirstSlicer",
                 "TKernel.dll": "OCCT", "TKXDESTEP.dll": "OCCT", "avcodec-61.dll": "FFMPEG",
-                "swresample-5.dll": "FFMPEG", "libgmp-10.dll": "GMP", "libmpfr-4.dll": "MPFR",
+                "swresample-5.dll": "FFMPEG", "libgmp-10.dll": "GMP", "libmpfr-6.dll": "MPFR",
                 "WebView2Loader.dll": "WebView2", "msvcp140_atomic_wait.dll": "MSVC-Runtime",
                 "concrt140.dll": "MSVC-Runtime", "python/vcruntime140.dll": "MSVC-Runtime",
                 "python/python312.dll": "python3", "python/DLLs/libffi-8.dll": "python3",
