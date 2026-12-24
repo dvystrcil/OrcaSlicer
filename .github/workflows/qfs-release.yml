@@ -1,9 +1,10 @@
 name: QFS release (draft)
 
 # A tag qfs-<orca version>-<n> (for example qfs-2.5.4-1) builds the Linux
-# x86_64 AppImage with the same reusable build as "Linux baseline build",
-# runs its unit tests, and creates a DRAFT GitHub Release with the AppImage
-# renamed to QFS-<orca version>-<n>-x86_64.AppImage plus a .sha256 file.
+# x86_64 AppImage with the same reusable build as "Linux baseline build", and
+# the portable Windows x64 zip with windows-x64.yml. Both run their unit tests.
+# Then it creates a DRAFT GitHub Release with QFS-<orca version>-<n>-x86_64.AppImage,
+# QFS-<orca version>-<n>-windows-x64-portable.zip and a .sha256 file for each.
 #
 # This workflow never publishes. A draft is visible only to people with write
 # access; the owner publishes it by hand. The licensing sign-off in
@@ -177,9 +178,18 @@ jobs:
           path: build/tests/**/*.log
           if-no-files-found: ignore
 
+  # On GitHub's own runner. It uploads the zip only after its unit tests and
+  # its licence check passed.
+  windows-x64:
+    name: Windows
+    needs: release-tag
+    uses: ./.github/workflows/windows-x64.yml
+    with:
+      upload-zip: true
+
   draft-release:
     name: Draft release
-    needs: [release-tag, linux-x86_64, unit-tests-linux-x86_64]
+    needs: [release-tag, linux-x86_64, unit-tests-linux-x86_64, windows-x64]
     if: ${{ !cancelled() && success() }}
     runs-on: orcaslicer-runner
     timeout-minutes: 30
@@ -191,6 +201,9 @@ jobs:
       ORCA_VERSION: ${{ needs.release-tag.outputs.version }}
       QFS_VERSION: ${{ needs.release-tag.outputs.qfs-version }}
       ON_BASELINE: ${{ needs.release-tag.outputs.on-baseline }}
+      # A pre-release does not become the repository's "Latest" release. Set this to
+      # false when QFS has run on a real Windows PC (dvystrcil/OrcaSlicer#39, AC5 and AC6).
+      PRERELEASE: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -206,6 +219,11 @@ jobs:
         with:
           name: OrcaSlicer_Linux_ubuntu_2404_V${{ needs.release-tag.outputs.version }}
           path: dist-in
+      - name: Download the Windows zip
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: QFS_Windows_x64_portable
+          path: dist-in
       - name: Rename, checksum and write the notes
         shell: bash
         run: |
@@ -220,13 +238,18 @@ jobs:
           mkdir -p dist
           mv "${found[0]}" "dist/$appimage"
           chmod +x "dist/$appimage"
-          ( cd dist && sha256sum "$appimage" > "$appimage.sha256" && sha256sum -c "$appimage.sha256" )
+          winzip="QFS-$QFS_VERSION-windows-x64-portable.zip"
+          mv dist-in/QualityFirstSlicer_Windows_x64_portable.zip "dist/$winzip"
+          for file in "$appimage" "$winzip"; do
+            ( cd dist && sha256sum "$file" > "$file.sha256" && sha256sum -c "$file.sha256" )
+          done
           # The values are checked by the tag regex, so they hold no sed
           # metacharacters other than '.'.
           sed -e "s|@TAG@|$TAG|g" \
               -e "s|@QFS_VERSION@|$QFS_VERSION|g" \
               -e "s|@ORCA_VERSION@|$ORCA_VERSION|g" \
               -e "s|@APPIMAGE@|$appimage|g" \
+              -e "s|@WINZIP@|$winzip|g" \
               .github/qfs-release-notes.md > dist/notes.md
           if grep -n '@[A-Z_]*@' dist/notes.md; then
             echo "::error::release notes still hold a placeholder"
@@ -248,6 +271,12 @@ jobs:
             echo "::error::the program in the AppImage does not say it is QFS $QFS_VERSION"
             exit 1
           fi
+          python3 - "dist/QFS-$QFS_VERSION-windows-x64-portable.zip" "$QFS_VERSION" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              if sys.argv[2].encode() not in z.read("QualityFirstSlicer/OrcaSlicer.dll"):
+                  sys.exit(f"::error::the program in the Windows zip does not say it is QFS {sys.argv[2]}")
+          PY
           python3 scripts/appimage_licences.py fetch-source --out dist/source \
             --packages unpacked/squashfs-root/share/licenses/SYSTEM-PACKAGES.txt libmspack
           ls -l dist/source
@@ -256,11 +285,15 @@ jobs:
         run: |
           set -euo pipefail
           appimage="QFS-$QFS_VERSION-x86_64.AppImage"
+          winzip="QFS-$QFS_VERSION-windows-x64-portable.zip"
           title="QFS $QFS_VERSION"
-          assets=("dist/$appimage" "dist/$appimage.sha256" dist/source/libmspack_*)
+          assets=("dist/$appimage" "dist/$appimage.sha256" "dist/$winzip" "dist/$winzip.sha256" dist/source/libmspack_*)
           extra=()
           if [ "$ON_BASELINE" != "true" ]; then
             title="TEST $title (not on baseline-2.5.4)"
+            PRERELEASE=true
+          fi
+          if [ "$PRERELEASE" = "true" ]; then
             extra+=(--prerelease)
           fi
           # --draft is the whole point: nothing here can make a public release.
@@ -275,7 +308,7 @@ jobs:
             echo "::error::expected one release for $TAG, found ${#ids[@]}"
             exit 1
           fi
-          gh api "repos/$GITHUB_REPOSITORY/releases/${ids[0]}" --jq '{draft, name, assets: [.assets[].name]}'
+          gh api "repos/$GITHUB_REPOSITORY/releases/${ids[0]}" --jq '{draft, prerelease, name, assets: [.assets[].name]}'
           if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/${ids[0]}" --jq '.draft')" != "true" ]; then
             echo "::error::the release for $TAG is not a draft"
             exit 1

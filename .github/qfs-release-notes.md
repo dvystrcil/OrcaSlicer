@@ -5,12 +5,27 @@ The project's goals and decisions are in [quality-first-slicer](https://github.c
 
 ## Download
 
-This release is for **Linux x86_64 only**. There are no Windows, macOS or ARM builds.
+This release is for **Linux x86_64** and **Windows x64**. There are no macOS or ARM builds.
+
+### Linux
 
 1. Download `@APPIMAGE@` and `@APPIMAGE@.sha256` into the same folder.
 2. Check the download: `sha256sum -c @APPIMAGE@.sha256`
 3. Make it executable: `chmod +x @APPIMAGE@`
 4. Run it: `./@APPIMAGE@`
+
+### Windows (first test version)
+
+**The Windows version is new.** Its automatic tests pass, but it has had little or no use on real PCs. If you also use stock OrcaSlicer, back up `%APPDATA%\OrcaSlicer` first. Check the G-code before you print.
+
+1. Download `@WINZIP@` and `@WINZIP@.sha256` into the same folder.
+2. Check the download. In PowerShell, run `Get-FileHash @WINZIP@`. The result must be the same as in the `.sha256` file.
+3. Unpack the zip into a new folder. Do not unpack it over stock OrcaSlicer.
+4. Open the folder `QualityFirstSlicer` and start `orca-slicer.exe`.
+
+- Windows can warn about an unknown publisher, because the program is not signed. If the checksum is right, choose "More info", then "Run anyway".
+- There is no installer. To remove QFS, delete the folder. Your settings stay in `%APPDATA%\QualityFirstSlicer`.
+- Some pages need Microsoft's WebView2 Runtime. Windows 11 has it. On Windows 10, install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/) if a page stays empty.
 
 ## What QFS adds to stock OrcaSlicer @ORCA_VERSION@
 
@@ -46,12 +61,13 @@ QFS keeps its **own configuration folder**, apart from stock OrcaSlicer, so you 
 
 QFS is OrcaSlicer with changes, and is distributed under the same licence: [GNU AGPL v3](https://github.com/dvystrcil/OrcaSlicer/blob/@TAG@/LICENSE.txt). The source for this build is the tag `@TAG@` in [dvystrcil/OrcaSlicer](https://github.com/dvystrcil/OrcaSlicer/tree/@TAG@).
 
-QFS bundles third-party libraries. Their licence texts and notices are in the AppImage under `share/licenses/`, one folder per component, with a `README.txt` that explains the layout. To read them, unpack the AppImage: `./@APPIMAGE@ --appimage-extract 'share/licenses/*'`. The files are then in `squashfs-root/share/licenses/`. Where the source of the bundled libraries is:
+QFS bundles third-party libraries. Their licence texts and notices are in the AppImage under `share/licenses/`, one folder per component, with a `README.txt` that explains the layout. To read them, unpack the AppImage: `./@APPIMAGE@ --appimage-extract 'share/licenses/*'`. The files are then in `squashfs-root/share/licenses/`. In the Windows zip they are in `QualityFirstSlicer\licenses\`. Where the source of the bundled libraries is:
 
 - **Built for QFS:** the tag [`@TAG@`](https://github.com/dvystrcil/OrcaSlicer/tree/@TAG@). The `deps/` recipes pin each library's source, and `deps_src/` holds the vendored ones.
-- **From Ubuntu packages** (for example libmspack, SQLite and zlib): `share/licenses/SYSTEM-PACKAGES.txt` names each source package, its version and its source page. The source of libmspack (GNU LGPL 2.1) is also attached to this release: the `libmspack_*` files.
+- **From Ubuntu packages, Linux only** (for example libmspack, SQLite and zlib): `share/licenses/SYSTEM-PACKAGES.txt` names each source package, its version and its source page. The source of libmspack (GNU LGPL 2.1) is also attached to this release: the `libmspack_*` files.
+- **From Microsoft, Windows only:** `WebView2Loader.dll` and the Visual C++ runtime are Microsoft's own files, under Microsoft's terms (folders `WebView2` and `MSVC-Runtime` of the licences).
 - **`uv`**, a prebuilt program for installing Python packages: [astral-sh/uv](https://github.com/astral-sh/uv).
 
-QFS makes use of facilities provided by the Open CASCADE Technology software (OCCT 7.6.1), under the GNU LGPL 2.1 with the Open CASCADE exception. Its licence, exception and notices are in `share/licenses/OCCT/`.
+QFS makes use of facilities provided by the Open CASCADE Technology software (OCCT 7.6.1), under the GNU LGPL 2.1 with the Open CASCADE exception. Its licence, exception and notices are in the folder `OCCT` of the licences.
 
-HarmonyOS Sans Fonts are used in QFS (copyright 2021 Huawei Device Co., Ltd.). The files are unmodified. Their licence agreement is in `share/licenses/fonts/HarmonyOS_Sans/`.
+HarmonyOS Sans Fonts are used in QFS (copyright 2021 Huawei Device Co., Ltd.). The files are unmodified. Their licence agreement is in the folder `fonts/HarmonyOS_Sans` of the licences.

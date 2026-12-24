@@ -3,9 +3,9 @@ name: Windows x64 build
 # Builds QFS for Windows x64 on a GitHub-hosted runner and runs its unit tests
 # (quality-first-slicer decision 0006, dvystrcil/OrcaSlicer#39).
 #
-# It uploads no program. Everybody with a GitHub account can download what a run
-# in a public repository uploads, the licences of the Windows files are not
-# settled, and the inherited installer would uninstall stock OrcaSlicer.
+# Only qfs-release.yml gets the program out of it, as the portable zip: everybody
+# with a GitHub account can download what a run in a public repository uploads.
+# There is no installer, because the inherited one would uninstall stock OrcaSlicer.
 # scripts/tests/test_windows_workflow.py checks this.
 #
 # Not a call to build_check_cache.yml: build_orca.yml uploads the program and the
@@ -20,6 +20,12 @@ on:
       deps-target:
         description: Try one dependency only, e.g. dep_FFMPEG (builds no QFS, saves nothing)
         type: string
+  workflow_call:
+    inputs:
+      upload-zip:
+        description: Upload the portable zip as the artifact QFS_Windows_x64_portable
+        type: boolean
+        default: false
   pull_request:
     branches:
       - baseline-2.5.4
@@ -174,8 +180,7 @@ jobs:
         shell: pwsh
         run: scripts\check_exception_throw_info.ps1 -BuildDir build
 
-      # The portable zip as a release would hold it. It stays on the runner: see the top of
-      # this file. The folder has its own name, so that nobody unpacks it over stock OrcaSlicer.
+      # The portable zip as a release holds it. The folder has its own name, so that nobody unpacks it over stock OrcaSlicer.
       - name: Add the licence texts and check the portable zip
         shell: bash
         env:
@@ -220,6 +225,15 @@ jobs:
           scripts/run_unit_tests.sh build/tests Release
           test -s ctest_results.xml
           echo "UNIT-TESTS-COMPLETE"
+
+      - name: Upload the portable zip
+        if: inputs.upload-zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: QFS_Windows_x64_portable
+          path: zip/QualityFirstSlicer_Windows_x64_portable.zip
+          retention-days: 5
+          if-no-files-found: error
 
       - name: Upload the test reports
         if: ${{ !cancelled() }}
