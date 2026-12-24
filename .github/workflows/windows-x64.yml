@@ -16,6 +16,10 @@ name: Windows x64 build
 # Start it by hand. A pull request runs it only when it changes this file.
 on:
   workflow_dispatch:
+    inputs:
+      deps-target:
+        description: Try one dependency only, e.g. dep_FFMPEG (builds no QFS, saves nothing)
+        type: string
   pull_request:
     branches:
       - baseline-2.5.4
@@ -57,23 +61,39 @@ jobs:
           lookup-only: true
 
       - uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # v4.4.5
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' || inputs.deps-target
         with:
           cmakeVersion: "~4.3.0"
 
-      - name: Build the dependencies
-        if: steps.cache.outputs.cache-hit != 'true'
+      # MSYS2 is on the runner image without these. FFmpeg's configure and makefiles use them.
+      - name: Install the build tools of FFmpeg
+        if: steps.cache.outputs.cache-hit != 'true' || inputs.deps-target
         shell: pwsh
+        run: |
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed --noprogressbar make diffutils nasm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build the dependencies
+        if: steps.cache.outputs.cache-hit != 'true' || inputs.deps-target
+        shell: pwsh
+        env:
+          DEPS_TARGET: ${{ inputs.deps-target }}
         run: |
           # OpenSSL needs a native Perl; Git's own does not work.
           if (-not (Test-Path C:\Strawberry\perl\bin\perl.exe)) { throw "Strawberry Perl is not on this runner image." }
           $env:PATH = "C:\Strawberry\perl\bin;$env:PATH"
           $deps = "$env:GITHUB_WORKSPACE/deps/build".Replace('\', '/')
-          .\build_win.bat -d --arch x64 --deps-dir $deps -l -x
+          $only = if ($env:DEPS_TARGET) { "--deps-target", $env:DEPS_TARGET } else { @() }
+          .\build_win.bat -d --arch x64 --deps-dir $deps -l -x @only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: List the libraries of the one dependency
+        if: inputs.deps-target
+        shell: pwsh
+        run: Get-ChildItem $env:DEPS_PREFIX -Recurse -Include *.dll, *.lib | ForEach-Object { '{0,12} {1}' -f $_.Length, $_.FullName }
+
       - name: Save the dependencies
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && !inputs.deps-target
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ env.DEPS_PREFIX }}
@@ -82,6 +102,7 @@ jobs:
   build:
     name: Windows x64 / Build and unit tests
     needs: deps
+    if: ${{ !inputs.deps-target }}
     runs-on: windows-latest
     timeout-minutes: 330
     steps:
