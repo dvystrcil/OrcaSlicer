@@ -1,14 +1,17 @@
 """What the Windows CI build of QFS must not do (.github/workflows/windows-x64.yml).
 
-Everybody with a GitHub account can download what a run in a public repository uploads. The Windows
-build is not cleared for distribution, and its installer would uninstall stock OrcaSlicer
-(dvystrcil/OrcaSlicer#39), so the workflow uploads test results only.
+Everybody with a GitHub account can download what a run in a public repository uploads, so only the
+release workflow (qfs-release.yml) gets the portable zip out of it; any other run uploads test results
+only. The inherited installer would uninstall stock OrcaSlicer (dvystrcil/OrcaSlicer#39).
 """
 import re
 import unittest
 from pathlib import Path
 
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/windows-x64.yml"
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
+WORKFLOW = WORKFLOWS / "windows-x64.yml"
+RELEASE = WORKFLOWS / "qfs-release.yml"
+RELEASE_ZIP = "zip/QualityFirstSlicer_Windows_x64_portable.zip"
 TEST_REPORTS = {"ctest_results.xml", "build/tests/**/*.log"}
 
 
@@ -30,7 +33,7 @@ class WindowsWorkflow(unittest.TestCase):
     def test_makes_no_installer(self):
         self.assertNotRegex(self.code, r"(?i)cpack|nsis|--installer|msix")
 
-    def test_uploads_test_reports_only(self):
+    def test_uploads_the_program_for_a_release_only(self):
         uploads = self.code.count("actions/upload-artifact@")
         self.assertGreater(uploads, 0)
         steps = [s for s in re.split(r"(?m)^      - ", self.code) if "actions/upload-artifact@" in s]
@@ -39,7 +42,27 @@ class WindowsWorkflow(unittest.TestCase):
             path = re.search(r"(?m)^          path:(.*)$((?:\n            .*)*)", step)
             self.assertIsNotNone(path, step)
             listed = {p.strip() for p in (path[1] + path[2]).replace("|", "").splitlines() if p.strip()}
-            self.assertTrue(listed and listed <= TEST_REPORTS, listed)
+            if listed == {RELEASE_ZIP}:
+                self.assertRegex(step, r"(?m)^        if: inputs\.upload-zip$")
+            else:
+                self.assertTrue(listed and listed <= TEST_REPORTS, listed)
+
+    def test_only_a_caller_can_ask_for_the_program(self):
+        triggers = self.code[self.code.index("\non:"):self.code.index("\nconcurrency:")]
+        call = re.search(r"(?m)^  workflow_call:\n((?:    .*\n)+)", triggers)
+        self.assertIsNotNone(call)
+        self.assertRegex(call[1], r"      upload-zip:\n(?:        .*\n)*        default: false\n")
+        self.assertEqual(triggers.count("upload-zip:"), 1)
+        callers = [p.name for p in WORKFLOWS.glob("*.yml") if "/windows-x64.yml" in
+                   "\n".join(l for l in p.read_text(encoding="utf-8").splitlines() if "uses:" in l)]
+        self.assertEqual(callers, [RELEASE.name])
+
+    def test_a_release_is_a_draft_that_waits_for_windows(self):
+        code = RELEASE.read_text(encoding="utf-8")
+        job = code[code.index("\n  draft-release:"):]
+        self.assertRegex(job, r"needs: \[.*\bwindows-x64\b.*\]")
+        self.assertRegex(job, r"gh release create .* --draft ")
+        self.assertRegex(job, r"--prerelease")
 
     def test_actions_are_pinned_to_a_commit(self):
         uses = re.findall(r"uses:\s*(\S+)", self.code)
