@@ -4,6 +4,7 @@
 Run from the repo root:  python3 -m unittest discover -s scripts/tests -v
 """
 
+import fnmatch
 import hashlib
 import os
 import re
@@ -635,6 +636,111 @@ class ReleaseNotesTest(unittest.TestCase):
         workflow = (REPO / ".github" / "workflows" / "qfs-release.yml").read_text()
         self.assertRegex(workflow, r"(?s)fetch-source .{0,200}libmspack")
         self.assertIn("libmspack", (REPO / ".github" / "qfs-release-notes.md").read_text())
+
+
+class WindowsLicencesTest(unittest.TestCase):
+    """The same tool on the folder that the Windows portable zip holds."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.fx = Fixture(self.root)
+        self.tree = self.root / "OrcaSlicer"
+        self.windows_sources = self.fx.repo / "scripts" / "appimage_licences" / "sources-windows.txt"
+        write(self.windows_sources, "QualityFirstSlicer path orca-slicer.exe\n"
+                                    "Stub path stub-1.dll\n")
+        self.binary("orca-slicer.exe")
+        self.binary("stub-1.dll")
+
+    def binary(self, rel: str):
+        path = self.tree / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"MZ\x90\x00" + rel.encode())
+
+    def run_tool(self, command: str, target=None):
+        return self.fx.run(command, "--repo", str(self.fx.repo), "--deps-build", str(self.fx.deps),
+                           "--build-dir", str(self.fx.build), str(target or self.tree))
+
+    def assert_exit(self, code, result):
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+
+    def test_licences_go_next_to_the_program_and_pass(self):
+        self.assert_exit(0, self.run_tool("collect"))
+        self.assertTrue((self.tree / "licenses" / "Stub" / "LICENSE").is_file())
+        self.assertFalse((self.tree / "share").exists())
+        self.assertNotIn("AppImage", (self.tree / "licenses" / "README.txt").read_text())
+        result = self.run_tool("check")
+        self.assert_exit(0, result)
+        self.assertIn("licences: 2 components, 0 missing", result.stdout)
+
+    def test_removed_licence_fails(self):
+        self.assert_exit(0, self.run_tool("collect"))
+        (self.tree / "licenses" / "Stub" / "LICENSE").unlink()
+        result = self.run_tool("check")
+        self.assert_exit(1, result)
+        self.assertIn("Stub", result.stdout)
+
+    def test_unknown_dll_fails(self):
+        self.binary("sub/mystery.dll")
+        self.assert_exit(0, self.run_tool("collect"))
+        result = self.run_tool("check")
+        self.assert_exit(1, result)
+        self.assertIn("sub/mystery.dll (bundled file with no licence source)", result.stdout)
+
+    def test_program_file_with_another_extension_is_seen(self):
+        self.binary("python/DLLs/_ssl.pyd")
+        self.assert_exit(0, self.run_tool("collect"))
+        self.assertIn("python/DLLs/_ssl.pyd", self.run_tool("check").stdout)
+
+    def test_required_text_missing_from_a_file_fails(self):
+        write(self.tree / "python" / "LICENSE.txt", "PSF licence and bzip2\n")
+        self.windows_sources.write_text(self.windows_sources.read_text()
+                                        + "Stub contains python/LICENSE.txt bzip2\n")
+        self.assert_exit(0, self.run_tool("collect"))
+        self.assert_exit(0, self.run_tool("check"))
+        self.windows_sources.write_text(self.windows_sources.read_text()
+                                        + "Stub contains python/LICENSE.txt Apache License\n")
+        result = self.run_tool("check")
+        self.assert_exit(1, result)
+        self.assertIn("Apache License", result.stdout)
+
+    def test_zip_is_checked(self):
+        self.assert_exit(0, self.run_tool("collect"))
+        archive = shutil.make_archive(str(self.root / "good"), "zip", self.root, "OrcaSlicer")
+        self.assert_exit(0, self.run_tool("check", archive))
+        (self.tree / "licenses" / "Stub" / "LICENSE").unlink()
+        archive = shutil.make_archive(str(self.root / "bad"), "zip", self.root, "OrcaSlicer")
+        self.assert_exit(1, self.run_tool("check", archive))
+
+    def test_qhull_is_required_on_linux_only(self):
+        """deps/CMakeLists.txt includes Qhull on Windows too, but builds it elsewhere only."""
+        cmake = self.fx.repo / "deps" / "CMakeLists.txt"
+        cmake.write_text(cmake.read_text() + "include(Qhull/Qhull.cmake)\n")
+        self.assert_exit(0, self.run_tool("collect"))
+        result = self.fx.collect()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Qhull", result.stderr)
+
+    def test_linux_tree_ignores_the_windows_sources(self):
+        self.windows_sources.write_text("Stub file @repo/not-there.txt\n")
+        self.assertEqual(self.fx.collect().returncode, 0)
+
+    def test_every_binary_of_the_real_windows_build_has_a_component(self):
+        """Names from the Windows build of 2.5.4; a stale rule shows up here before CI."""
+        rules = [(f[2], f[0]) for name in ("sources-windows.txt", "sources.txt")
+                 for _, f in appimage_licences.read_table(REPO / "scripts/appimage_licences" / name)
+                 if f[1] == "path"]
+        for rel, component in {
+                "orca-slicer.exe": "QualityFirstSlicer", "OrcaSlicer.dll": "QualityFirstSlicer",
+                "TKernel.dll": "OCCT", "TKXDESTEP.dll": "OCCT", "avcodec-61.dll": "FFMPEG",
+                "swresample-5.dll": "FFMPEG", "libgmp-10.dll": "GMP", "libmpfr-4.dll": "MPFR",
+                "WebView2Loader.dll": "WebView2", "msvcp140_atomic_wait.dll": "MSVC-Runtime",
+                "concrt140.dll": "MSVC-Runtime", "python/vcruntime140.dll": "MSVC-Runtime",
+                "python/python312.dll": "python3", "python/DLLs/libffi-8.dll": "python3",
+                "resources/tools/uv/uv.exe": "uv"}.items():
+            found = next((c for g, c in rules if fnmatch.fnmatchcase(rel, g)), None)
+            self.assertEqual(found, component, rel)
 
 
 if __name__ == "__main__":

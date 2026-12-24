@@ -165,6 +165,36 @@ jobs:
         shell: pwsh
         run: scripts\check_exception_throw_info.ps1 -BuildDir build
 
+      # The portable zip as a release would hold it. It stays on the runner: see the top of
+      # this file. The folder has its own name, so that nobody unpacks it over stock OrcaSlicer.
+      - name: Add the licence texts and check the portable zip
+        shell: bash
+        env:
+          PYTHONUTF8: 1
+        run: |
+          set -euo pipefail
+          licences() {
+            python scripts/appimage_licences.py "$1" --repo . --deps-build deps/build --build-dir build "$2"
+          }
+          tree=zip/QualityFirstSlicer
+          zip=$PWD/zip/QualityFirstSlicer_Windows_x64_portable.zip
+          mkdir -p zip
+          cp -R build/OrcaSlicer "$tree"
+          licences collect "$tree"
+          (cd zip && 7z a -tzip -bso0 "$zip" QualityFirstSlicer)
+          licences check "$zip"
+          ls -l "$zip"
+          cat "$tree/licenses/BUNDLED-LIBRARIES.txt"
+          # The check must be able to fail.
+          rm -r "$tree/licenses/OCCT"
+          licences check "$tree" > without-occt.txt && rc=0 || rc=$?
+          cat without-occt.txt
+          if [ "$rc" -ne 1 ] || ! grep -q "missing licence: OCCT" without-occt.txt; then
+            echo "::error::the check did not notice that the licence of OCCT is gone"
+            exit 1
+          fi
+          echo "LICENCE-CHECK-COMPLETE"
+
       # The list the licence work starts from.
       - name: List the programs and libraries in the build
         shell: pwsh
