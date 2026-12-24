@@ -52,6 +52,7 @@ if (MSVC AND "${DEPS_ARCH}" STREQUAL "x64")
         DOWNLOAD_DIR ${DEP_DOWNLOAD_DIR}/FFMPEG
         CONFIGURE_COMMAND ${_ffmpeg_msvc} configure "${DESTDIR}"
             --enable-schannel
+            --disable-mediafoundation  # encoders only, and Windows N editions lack its DLLs
             --disable-debug
             --disable-programs
             ${_ffmpeg_features}
