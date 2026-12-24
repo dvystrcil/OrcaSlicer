@@ -23,7 +23,7 @@ if (MSVC AND "${DEPS_ARCH}" STREQUAL "x64")
     ExternalProject_Add(dep_GMP
         ${_gmp_source}
         CONFIGURE_COMMAND ${_gmp_mingw} configure "${DESTDIR}"
-        BUILD_COMMAND     ${_gmp_mingw} build
+        BUILD_COMMAND     ${_gmp_mingw} build "${DESTDIR}"
         INSTALL_COMMAND   ${_gmp_mingw} install "${DESTDIR}" gmp
     )
 

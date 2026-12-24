@@ -2,7 +2,7 @@
 # Builds GMP or MPFR as a DLL with MSYS2's UCRT64 GCC: neither builds with cl. GMP.cmake and
 # MPFR.cmake run this with MSYS2's bash, in the source directory:
 #   build_mingw.sh configure PREFIX [CONFIGURE OPTIONS...]
-#   build_mingw.sh build
+#   build_mingw.sh build PREFIX
 #   build_mingw.sh install PREFIX NAME     (NAME is gmp or mpfr)
 # With ORCA_DEPS_CHECK set, build also runs the library's own tests.
 set -euo pipefail
@@ -35,6 +35,8 @@ configure)
     cp /ucrt64/share/licenses/winpthreads/COPYING COPYING.MinGW-w64-winpthreads.txt
     ;;
 build)
+    # MSYS2's GCC comes with a GMP and an MPFR of its own. MPFR's tests have to load ours.
+    PATH=$(cygpath -u "$1")/bin:$PATH
     make -j"$jobs" "${no_regen[@]}"
     if [ -n "${ORCA_DEPS_CHECK:-}" ]; then
         make -j"$jobs" "${no_regen[@]}" check

@@ -15,7 +15,7 @@ if (MSVC AND "${DEPS_ARCH}" STREQUAL "x64")
     ExternalProject_Add(dep_MPFR
         ${_mpfr_source}
         CONFIGURE_COMMAND ${_mpfr_mingw} configure "${DESTDIR}" "--with-gmp=${DESTDIR}"
-        BUILD_COMMAND     ${_mpfr_mingw} build
+        BUILD_COMMAND     ${_mpfr_mingw} build "${DESTDIR}"
         INSTALL_COMMAND   ${_mpfr_mingw} install "${DESTDIR}" mpfr
     )
 
