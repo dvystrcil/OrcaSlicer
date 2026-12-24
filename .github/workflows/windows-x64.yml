@@ -1,0 +1,173 @@
+name: Windows x64 build
+
+# Builds QFS for Windows x64 on a GitHub-hosted runner and runs its unit tests
+# (quality-first-slicer decision 0006, dvystrcil/OrcaSlicer#39).
+#
+# It uploads no program. Everybody with a GitHub account can download what a run
+# in a public repository uploads, the licences of the Windows files are not
+# settled, and the inherited installer would uninstall stock OrcaSlicer.
+# scripts/tests/test_windows_workflow.py checks this.
+#
+# Not a call to build_check_cache.yml: build_orca.yml uploads the program and the
+# installer, and this repository's SELF_HOSTED variable turns off steps that a
+# hosted Windows runner needs. Keep the build commands in step with build_deps.yml
+# and build_orca.yml.
+#
+# Start it by hand. A pull request runs it only when it changes this file.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - baseline-2.5.4
+    paths:
+      - .github/workflows/windows-x64.yml
+
+concurrency:
+  group: windows-x64-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DEPS_PREFIX: deps/build/OrcaSlicer_dep
+
+jobs:
+  deps:
+    name: Windows x64 / Dependencies
+    runs-on: windows-latest
+    timeout-minutes: 330
+    outputs:
+      cache-key: ${{ steps.key.outputs.key }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Name the dependency cache
+        id: key
+        shell: bash
+        run: echo "key=windows-x64-clang-cache-orcaslicer_deps-build-${{ hashFiles('deps/**') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Look for built dependencies
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.DEPS_PREFIX }}
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+      - uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # v4.4.5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          cmakeVersion: "~4.3.0"
+
+      - name: Build the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          # OpenSSL needs a native Perl; Git's own does not work.
+          if (-not (Test-Path C:\Strawberry\perl\bin\perl.exe)) { throw "Strawberry Perl is not on this runner image." }
+          $env:PATH = "C:\Strawberry\perl\bin;$env:PATH"
+          $deps = "$env:GITHUB_WORKSPACE/deps/build".Replace('\', '/')
+          .\build_win.bat -d --arch x64 --deps-dir $deps -l -x
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Save the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.DEPS_PREFIX }}
+          key: ${{ steps.key.outputs.key }}
+
+  build:
+    name: Windows x64 / Build and unit tests
+    needs: deps
+    runs-on: windows-latest
+    timeout-minutes: 330
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Load the dependencies
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.DEPS_PREFIX }}
+          key: ${{ needs.deps.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # v4.4.5
+        with:
+          cmakeVersion: "~4.3.0"
+
+      - name: Install the compiler cache
+        uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+        with:
+          key: windows-x64-clang
+          max-size: 2G
+          restore: false
+          save: false
+          job-summary: ''
+
+      - name: Load the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-windows-x64-clang-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-windows-x64-clang-
+
+      - name: Build QFS and its unit tests
+        shell: pwsh
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+          CCACHE_DEPEND: 1
+          # The commit the About window names; on a pull request the checkout is a merge commit.
+          git_commit_hash: ${{ github.event.pull_request.head.sha }}
+        run: |
+          ccache -z
+          $deps = "$env:GITHUB_WORKSPACE/deps/build".Replace('\', '/')
+          .\build_win.bat -s --tests -i --arch x64 --build-dir build --deps-dir $deps -l -x
+          $rc = $LASTEXITCODE
+          ccache -s
+          exit $rc
+
+      # Also after a failed build, so that the next try compiles only what changed.
+      - name: Save the compiler cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-windows-x64-clang-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Check the exception data
+        shell: pwsh
+        run: scripts\check_exception_throw_info.ps1 -BuildDir build
+
+      # The list the licence work starts from.
+      - name: List the programs and libraries in the build
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem build/OrcaSlicer -Recurse -Include *.exe, *.dll, *.pyd
+          if (-not $files) { throw "build/OrcaSlicer holds no program." }
+          $root = (Resolve-Path build/OrcaSlicer).Path.Length + 1
+          $files | ForEach-Object { '{0,12} {1} [{2}]' -f $_.Length, $_.FullName.Substring($root), $_.VersionInfo.FileVersion }
+
+      - name: Run the unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/run_unit_tests.sh build/tests Release
+          test -s ctest_results.xml
+          echo "UNIT-TESTS-COMPLETE"
+
+      - name: Upload the test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-results-windows-x64
+          path: |
+            ctest_results.xml
+            build/tests/**/*.log
+          retention-days: 5
+          if-no-files-found: ignore
