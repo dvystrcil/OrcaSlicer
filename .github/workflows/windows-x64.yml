@@ -84,8 +84,15 @@ jobs:
           $env:PATH = "C:\Strawberry\perl\bin;$env:PATH"
           $deps = "$env:GITHUB_WORKSPACE/deps/build".Replace('\', '/')
           $only = if ($env:DEPS_TARGET) { "--deps-target", $env:DEPS_TARGET } else { @() }
-          .\build_win.bat -d --arch x64 --deps-dir $deps -l -x @only
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # GitHub now and then refuses a source archive with HTTP 429. Another try goes on from
+          # what is built, so it costs little when the failure is a real one.
+          foreach ($try in 1..3) {
+            .\build_win.bat -d --arch x64 --deps-dir $deps -l -x @only
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Write-Output "::warning::try $try of the dependency build failed"
+            if ($try -lt 3) { Start-Sleep -Seconds 90 }
+          }
+          exit 1
 
       - name: List the libraries of the one dependency
         if: inputs.deps-target
