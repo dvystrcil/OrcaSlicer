@@ -498,13 +498,13 @@ endif()
 
 add_custom_target(deps ALL DEPENDS ${_dep_list})
 
-# Licence texts for the Linux AppImage (scripts/appimage_licences.py). Every dependency
+# Licence texts for the Linux AppImage and the Windows zip (scripts/appimage_licences.py). Every dependency
 # copies its licence files from its source tree into the install tree after it installs,
 # because the deps cache keeps only the install tree. Extra files per dependency:
 #   DEP_LICENCE_FILES_<Dep>    files relative to the source root, shipped as they are
 #   DEP_LICENCE_NOTICES_<Dep>  source files whose leading comment is a notice
 # DEPS-BUILT.txt names every dependency this configuration builds.
-if (LINUX AND NOT FLATPAK)
+if ((LINUX AND NOT FLATPAK) OR MSVC)
     set(DEP_LICENCE_FILES_wxWidgets docs/licence.txt docs/lgpl.txt docs/gpl.txt)
     set(DEP_LICENCE_FILES_wxInspector README.md)
     # OCCT 7.6.1 compiles in delabella (MIT, TKMesh), David M. Gay's strtod (TKernel) and
@@ -527,6 +527,23 @@ if (LINUX AND NOT FLATPAK)
     file(GLOB _dep_dirs RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/*")
     foreach (_dep IN LISTS _dep_dirs)
         if (NOT TARGET dep_${_dep})
+            continue ()
+        endif ()
+        if (MSVC AND _dep STREQUAL "Qhull")
+            continue () # not built, see _dep_list
+        endif ()
+        if (MSVC AND _dep MATCHES "^(GMP|MPFR)$")
+            # Prebuilt files in this repo. gmp.README names the LGPL 3, whose text only MPFR has.
+            string(TOLOWER "${_dep}" _low)
+            set(_files "${_low}.README|${_low}.COPYING|../../MPFR/mpfr/mpfr.COPYING.LESSER")
+            add_custom_command(TARGET dep_${_dep} POST_BUILD
+                COMMENT "Installing licence texts of ${_dep}"
+                COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/${_dep}/${_low}
+                    -DDST=${_licence_root}/${_dep} "-DFILES=${_files}"
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/licence_texts.cmake
+                VERBATIM
+            )
+            string(APPEND _deps_built "${_dep}\n")
             continue ()
         endif ()
         ExternalProject_Get_Property(dep_${_dep} SOURCE_DIR)

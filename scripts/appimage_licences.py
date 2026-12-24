@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Ship the licence texts of QFS and every bundled component in the Linux AppImage.
+"""Ship the licence texts of QFS and every bundled component in the Linux AppImage and the
+Windows portable zip.
 
 collect  Fill <appdir>/share/licenses/ at build time:
            QualityFirstSlicer/LICENSE.txt   the repo's LICENSE.txt
@@ -28,6 +29,10 @@ collected, so a component the collector skipped shows up as missing. The check n
 licence file per component. It cannot tell that a notice nested inside a component is missing.
 Static system libraries come from the Ninja files of the app build, as absolute .a paths; one
 linked as -l<name> is not seen.
+
+A tree that holds orca-slicer.exe is the Windows one. Its texts go to licenses/, sources-windows.txt
+is read before sources.txt, every PE file needs a component, and check also takes the .zip. The
+static libraries that Microsoft's toolchain links are not looked for.
 """
 
 import argparse
@@ -42,6 +47,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 QFS = "QualityFirstSlicer"
@@ -65,23 +71,16 @@ ASSET_DIRS = (Path("resources") / "fonts", Path("resources") / "web" / "include"
 LAUNCHPAD_FILES = "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles"
 
 README = """\
-Licences of Quality-First Slicer (QFS) and the components bundled in this AppImage.
+Licences of Quality-First Slicer (QFS) and the components bundled in this {package}.
 
 QualityFirstSlicer/  QFS itself (GNU AGPL-3.0).
 deps_src/<name>/     components vendored in the QFS source tree.
-<name>/              libraries built from source by deps/ or, for system libraries copied
-                     into lib/, the Debian package they came from (its copyright file).
-<name>/nested/       other projects whose source is inside that component. Some of these
+{names}<name>/nested/       other projects whose source is inside that component. Some of these
                      texts are for code that this build does not use. A text identical
                      to another one of the same component is not repeated.
 fonts/<name>/        fonts in resources/fonts/.
 web/<name>/          JavaScript libraries in resources/web/include/.
-BUNDLED-LIBRARIES.txt names the component of every shared library in lib/, of every system
-                     library linked into the program ("static:"), and of every font and
-                     web library.
-SYSTEM-PACKAGES.txt  names the package, source package, source version and source page of
-                     every library that comes from the build system's Linux distribution.
-
+{manifests}
 This software makes use of facilities provided by the Open CASCADE Technology software
 (OCCT, https://dev.opencascade.org), used under the GNU LGPL 2.1 with the Open CASCADE
 exception; see OCCT/.
@@ -90,15 +89,59 @@ HarmonyOS Sans Fonts are used in this software. Copyright 2021 Huawei Device Co.
 fonts/HarmonyOS_Sans/. The font files are unmodified.
 
 The source of QFS and of the libraries built by deps/ and deps_src/ is the release tag of
-https://github.com/dvystrcil/OrcaSlicer that the AppImage was built from. The source of the
-distribution's libraries is at the pages in SYSTEM-PACKAGES.txt. uv is a prebuilt program from
+https://github.com/dvystrcil/OrcaSlicer that the {package} was built from. {sources}uv is a prebuilt program from
 https://github.com/astral-sh/uv, which has its source.
 """
+README_LINUX = {
+    "package": "AppImage",
+    "names": """\
+<name>/              libraries built from source by deps/ or, for system libraries copied
+                     into lib/, the Debian package they came from (its copyright file).
+""",
+    "manifests": """\
+BUNDLED-LIBRARIES.txt names the component of every shared library in lib/, of every system
+                     library linked into the program ("static:"), and of every font and
+                     web library.
+SYSTEM-PACKAGES.txt  names the package, source package, source version and source page of
+                     every library that comes from the build system's Linux distribution.
+""",
+    "sources": """The source of the
+distribution's libraries is at the pages in SYSTEM-PACKAGES.txt. """,
+}
+README_WINDOWS = {
+    "package": "zip",
+    "names": """\
+<name>/              libraries built from source by deps/, and prebuilt libraries.
+""",
+    "manifests": """\
+BUNDLED-LIBRARIES.txt names the component of every program file, font and web library.
+""",
+    "sources": """GMP 5.0.1 and
+MPFR 3.0.0 are prebuilt libraries that the OrcaSlicer source tree holds; the GNU project has
+their source: https://ftp.gnu.org/gnu/gmp/gmp-5.0.1.tar.bz2 and
+https://ftp.gnu.org/gnu/mpfr/mpfr-3.0.0.tar.bz2. WebView2Loader.dll and the Visual C++ runtime
+come from Microsoft. """,
+}
 
 
 def fail(msg: str, code: int = 2):
     print(f"appimage_licences: error: {msg}", file=sys.stderr)
     sys.exit(code)
+
+
+def is_windows_tree(tree: Path) -> bool:
+    return (tree / "orca-slicer.exe").is_file()
+
+
+def licence_dir(tree: Path) -> Path:
+    return tree / ("licenses" if is_windows_tree(tree) else LICENSES)
+
+
+def source_rules(repo: Path, windows: bool):
+    """(file:line, fields) of sources.txt; the Windows rules come first, so they win."""
+    for name in (*(("sources-windows.txt",) if windows else ()), "sources.txt"):
+        for n, fields in read_table(repo / CONFIG_DIR / name):
+            yield f"{name}:{n}", fields
 
 
 def is_licence_name(name: str) -> bool:
@@ -107,6 +150,8 @@ def is_licence_name(name: str) -> bool:
 
 
 DEPS_BUILT = "DEPS-BUILT.txt"
+# deps/CMakeLists.txt includes these for every platform but does not build them on Windows.
+NOT_ON_WINDOWS = {"Qhull"}
 # The deps install tree, as deps/CMakeLists.txt names it (destdir is the old name).
 DEPS_PREFIXES = (Path("OrcaSlicer_dep") / "usr" / "local", Path("destdir") / "usr" / "local")
 
@@ -130,13 +175,14 @@ def required_deps(repo: Path):
     return names
 
 
-def checked_dep_names(repo: Path, deps_build: Path):
+def checked_dep_names(repo: Path, deps_build: Path, windows: bool):
     """The deps built in deps_build; fails if one deps/CMakeLists.txt always builds is absent,
     so a wrong or empty deps tree cannot pass as a build with nothing to license."""
     if not deps_build.is_dir():
         fail(f"deps build tree not found: {deps_build}")
     built = (deps_licence_root(deps_build) / DEPS_BUILT).read_text().split()
-    absent = [n for n in required_deps(repo) if n not in built]
+    absent = [n for n in required_deps(repo)
+              if n not in built and not (windows and n in NOT_ON_WINDOWS)]
     if absent:
         fail(f"{DEPS_BUILT} in {deps_build} lacks deps the build always makes: {' '.join(absent)}")
     return built
@@ -293,14 +339,16 @@ def collect_system_licence(source: Path, out: Path, packages: set) -> str:
 
 def collect(args):
     repo, deps_build, appdir = args.repo.resolve(), args.deps_build.resolve(), args.appdir
-    out = appdir / LICENSES
+    windows = is_windows_tree(appdir)
+    out = licence_dir(appdir)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "README.txt").write_text(README)
+    (out / "README.txt").write_text(
+        README.format_map(README_WINDOWS if windows else README_LINUX))
 
     (out / QFS).mkdir(exist_ok=True)
     shutil.copyfile(repo / "LICENSE.txt", out / QFS / "LICENSE.txt")
 
-    dep_list = checked_dep_names(repo, deps_build)
+    dep_list = checked_dep_names(repo, deps_build, windows)
     licence_root = deps_licence_root(deps_build)
     for name in dep_list:
         copy_installed_licences(licence_root / name, out / name)
@@ -309,9 +357,9 @@ def collect(args):
         copy_nested_licences(repo / "deps_src" / name, out / "deps_src" / name)
 
     so_rules, path_rules = [], []
-    for n, fields in read_table(repo / CONFIG_DIR / "sources.txt"):
+    for where, fields in source_rules(repo, windows):
         if len(fields) < 2:
-            fail(f"sources.txt:{n}: expected '<component> <file|notice|so> <path-or-glob>'")
+            fail(f"{where}: expected '<component> <file|notice|so> <path-or-glob>'")
         component, kind = fields[0], fields[1]
         arg = fields[2] if len(fields) > 2 else ""
         if kind == "so":
@@ -320,11 +368,11 @@ def collect(args):
         if kind == "path":
             path_rules.append((arg, component))
             continue
-        if kind == "sha256":  # for check
+        if kind in ("sha256", "contains"):  # for check
             continue
         src = resolve(arg, repo, deps_build, licence_root)
         if not src.is_file():
-            fail(f"sources.txt:{n}: {src} does not exist")
+            fail(f"{where}: {src} does not exist")
         dst = out / component
         dst.mkdir(parents=True, exist_ok=True)
         if kind == "file":
@@ -333,7 +381,7 @@ def collect(args):
             text = leading_comment(src.read_text(errors="replace"))
             (dst / f"{src.name}.notice.txt").write_text(text)
         else:
-            fail(f"sources.txt:{n}: unknown kind '{kind}'")
+            fail(f"{where}: unknown kind '{kind}'")
 
     lines, packages = [], set()
     if args.bundled_libs and args.bundled_libs.is_file():
@@ -361,25 +409,36 @@ def collect(args):
                       file=sys.stderr)
             lines.append(f"{rel}\t{component}")
     listed = {line.partition("\t")[0] for line in lines}
-    for rel in (*bundled_elf_files(appdir), *bundled_assets(appdir)):
+    for rel in (*bundled_program_files(appdir), *bundled_assets(appdir)):
         component = next((c for g, c in path_rules if fnmatch.fnmatchcase(rel, g)), None)
         if rel not in listed and component:
             lines.append(f"{rel}\t{component}")
-    for lib in static_system_libs(args.build_dir, deps_build, repo):
+    for lib in [] if windows else static_system_libs(args.build_dir, deps_build, repo):
         component = collect_system_licence(Path(lib), out, packages)
         lines.append(f"{STATIC}{lib}\t{component}")
-    (out / SYSTEM_PACKAGES).write_text("".join(
-        "\t".join((pkg, *source_package(pkg))) + "\n" for pkg in sorted(packages)))
+    if not windows:
+        (out / SYSTEM_PACKAGES).write_text("".join(
+            "\t".join((pkg, *source_package(pkg))) + "\n" for pkg in sorted(packages)))
     (out / MANIFEST).write_text("".join(f"{line}\n" for line in sorted(set(lines))))
     print(f"appimage_licences: collected into {out}")
 
 
-def is_elf(path: Path) -> bool:
+def starts_with(path: Path, magic: bytes) -> bool:
     try:
         with path.open("rb") as f:
-            return f.read(4) == b"\x7fELF"
+            return f.read(len(magic)) == magic
     except OSError:
         return False
+
+
+def bundled_program_files(tree: Path):
+    """Every PE file of the Windows tree, or the ELF files of the AppDir."""
+    if not is_windows_tree(tree):
+        yield from bundled_elf_files(tree)
+        return
+    for p in sorted(tree.rglob("*")):
+        if p.is_file() and starts_with(p, b"MZ"):
+            yield p.relative_to(tree).as_posix()
 
 
 def bundled_elf_files(appdir: Path):
@@ -391,8 +450,8 @@ def bundled_elf_files(appdir: Path):
             continue
         for f in files:
             p = Path(root) / f
-            if not p.is_symlink() and p.is_file() and is_elf(p):
-                yield str(rel_root / f)
+            if not p.is_symlink() and p.is_file() and starts_with(p, b"\x7fELF"):
+                yield (rel_root / f).as_posix()
 
 
 def bundled_assets(appdir: Path):
@@ -400,7 +459,7 @@ def bundled_assets(appdir: Path):
     for folder in ASSET_DIRS:
         for p in sorted((appdir / folder).rglob("*")):
             if p.is_file() and p.suffix.lower() != ".txt" and not is_licence_name(p.name):
-                yield str(p.relative_to(appdir))
+                yield p.relative_to(appdir).as_posix()
 
 
 def has_licence(directory: Path) -> bool:
@@ -417,9 +476,10 @@ def check_appdir(appdir: Path, repo: Path, deps_build: Path, build_dir: Path) ->
             fail(f"allowlist.txt:{n}: '{fields[0]}' needs a reason")
         allow[fields[0]] = " ".join(fields[1:])
 
-    lic = appdir / LICENSES
+    windows = is_windows_tree(appdir)
+    lic = licence_dir(appdir)
     expected = {QFS: "the QFS licence"}
-    for name in checked_dep_names(repo, deps_build):
+    for name in checked_dep_names(repo, deps_build, windows):
         expected[name] = "built by deps/"
     for name in vendored_names(repo):
         expected[f"deps_src/{name}"] = "vendored in deps_src/"
@@ -430,8 +490,9 @@ def check_appdir(appdir: Path, repo: Path, deps_build: Path, build_dir: Path) ->
         for line in (lic / MANIFEST).read_text().splitlines():
             rel, _, component = line.partition("\t")
             manifest[rel] = component
-    static = [STATIC + lib for lib in static_system_libs(build_dir, deps_build, repo)]
-    for rel in [*sorted(bundled_elf_files(appdir)), *bundled_assets(appdir), *static]:
+    static = [] if windows else [STATIC + lib
+                                 for lib in static_system_libs(build_dir, deps_build, repo)]
+    for rel in [*sorted(bundled_program_files(appdir)), *bundled_assets(appdir), *static]:
         component = manifest.get(rel)
         if component is None or component == UNRESOLVED:
             if rel not in allow:
@@ -447,12 +508,19 @@ def check_appdir(appdir: Path, repo: Path, deps_build: Path, build_dir: Path) ->
         if not has_licence(lic / component):
             missing.append(f"{component} ({expected[component]})")
 
-    for n, fields in read_table(repo / CONFIG_DIR / "sources.txt"):
-        if fields[1:2] != ["sha256"]:
+    for where, fields in source_rules(repo, windows):
+        if fields[1:2] not in (["sha256"], ["contains"]):
             continue
         pin = fields[2].split(None, 1) if len(fields) > 2 else []
         if len(pin) != 2:
-            fail(f"sources.txt:{n}: expected '<component> sha256 <digest> <path in the AppDir>'")
+            fail(f"{where}: expected '<component> sha256 <digest> <path>' or "
+                 "'<component> contains <path> <text>'")
+        if fields[1] == "contains":
+            rel, text = pin
+            holder = appdir / rel
+            if not holder.is_file() or text not in holder.read_text(errors="replace"):
+                missing.append(f"{fields[0]} ({rel} does not contain '{text}')")
+            continue
         digest, rel = pin
         pinned = appdir / rel
         if not pinned.is_file() or hashlib.sha256(pinned.read_bytes()).hexdigest() != digest:
@@ -479,6 +547,13 @@ def check(args):
     if not target.is_file():
         fail(f"not an AppDir or AppImage: {target}")
     with tempfile.TemporaryDirectory(prefix="appimage-licences-") as tmp:
+        if zipfile.is_zipfile(target) and target.suffix.lower() == ".zip":
+            with zipfile.ZipFile(target) as archive:
+                archive.extractall(tmp)
+            trees = [p.parent for p in Path(tmp).glob("*/orca-slicer.exe")]
+            if len(trees) != 1:
+                fail(f"{target} does not hold one folder with orca-slicer.exe")
+            return check_appdir(trees[0], repo, deps_build, args.build_dir)
         subprocess.run([str(target), "--appimage-extract"], cwd=tmp, check=True,
                        stdout=subprocess.DEVNULL)
         return check_appdir(Path(tmp) / "squashfs-root", repo, deps_build, args.build_dir)
@@ -534,12 +609,14 @@ def main():
     k.add_argument("--repo", type=Path, required=True)
     k.add_argument("--deps-build", type=Path, required=True)
     k.add_argument("--build-dir", type=Path, required=True, help="CMake build tree of the app")
-    k.add_argument("target", type=Path, help="AppDir or .AppImage")
+    k.add_argument("target", type=Path, help="AppDir, .AppImage, Windows folder or .zip")
     f = sub.add_parser("fetch-source")
     f.add_argument("--packages", type=Path, required=True, help=f"the AppImage's {SYSTEM_PACKAGES}")
     f.add_argument("--out", type=Path, required=True)
     f.add_argument("name", help="source package name")
     args = ap.parse_args()
+    if os.name == "nt" and not sys.flags.utf8_mode:
+        fail("run this with python -X utf8: the licence texts are UTF-8")
     if args.cmd == "fetch-source":
         fetch_source(args.packages, args.name, args.out)
         return 0

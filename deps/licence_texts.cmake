@@ -1,6 +1,6 @@
 # Copies a dependency's licence texts from its source tree into the deps install tree,
 # so they survive in the deps cache, which keeps only the install tree.
-# scripts/appimage_licences.py ships them in the Linux AppImage.
+# scripts/appimage_licences.py ships them in the Linux AppImage and the Windows zip.
 #
 #   cmake -DSRC=<source dir> -DDST=<licence dir> [-DFILES=a|b] [-DNOTICES=c|d] -P licence_texts.cmake
 #
