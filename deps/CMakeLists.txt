@@ -372,7 +372,7 @@ if (WIN32 OR APPLE)
 else ()
     # Anything older than the pinned version is built by the EXPAT dep, so every
     # platform links the same parser.
-    find_package(EXPAT 2.10.0)
+    find_package(EXPAT 2.11.0)
     if (NOT EXPAT_FOUND)
         include(EXPAT/EXPAT.cmake)
         set(EXPAT_PKG dep_EXPAT)
