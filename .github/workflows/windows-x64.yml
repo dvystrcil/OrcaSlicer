@@ -209,6 +209,10 @@ jobs:
           fi
           echo "LICENCE-CHECK-COMPLETE"
 
+      - name: Start QFS and wait for the setup wizard
+        shell: pwsh
+        run: scripts\check_windows_start.ps1 -Exe build\OrcaSlicer\orca-slicer.exe
+
       # The list the licence work starts from.
       - name: List the programs and libraries in the build
         shell: pwsh

@@ -24,7 +24,7 @@ This release is for **Linux x86_64** and **Windows x64**. There are no macOS or 
 4. Open the folder `QualityFirstSlicer` and start `orca-slicer.exe`.
 
 - Windows can warn about an unknown publisher, because the program is not signed. If the checksum is right, choose "More info", then "Run anyway".
-- There is no installer. To remove QFS, delete the folder. Your settings stay in `%APPDATA%\QualityFirstSlicer`.
+- There is no installer. To remove QFS, delete the folder. Your settings stay in `%APPDATA%\QualityFirstSlicer`, and browser data in `%LOCALAPPDATA%\QualityFirstSlicer`.
 - Some pages need Microsoft's WebView2 Runtime. Windows 11 has it. On Windows 10, install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/) if a page stays empty.
 
 ## What QFS adds to stock OrcaSlicer @ORCA_VERSION@
