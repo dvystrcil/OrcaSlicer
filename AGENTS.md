@@ -27,6 +27,14 @@ ctest --test-dir ./tests/libslic3r -C Release       # individual suite
 ctest --test-dir ./tests/fff_print -C Release
 ```
 
+## Pull Request Builds (this fork)
+
+`.github/workflows/linux-arc-baseline.yml` builds pull requests into `baseline-2.5.4` on one self-hosted runner, one at a time. Waiting runs stay in line.
+
+- A pull request that changes only documentation skips the native build. `scripts/linux_build_scope.py` decides what counts as documentation; when in doubt it builds.
+- `Linux x86_64 / Unit Tests` is the required check. It passes only when the build and its tests passed, or when only documentation changed. A skipped `Run Unit Tests` row alone proves nothing: read `What to build` to see why.
+- A run whose commit was replaced, or whose pull request was closed, stops without building.
+
 ## Documentation
 
 - Docs live in `docs/`; the high-level design of a subsystem goes in `docs/HLSD/<subsystem>.md`.
