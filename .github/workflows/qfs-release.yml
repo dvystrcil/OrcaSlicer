@@ -25,9 +25,9 @@ on:
     tags:
       - 'qfs-*'
 
-# One run per tag. Not the baseline build's group: there a newer pending run
-# replaces an older pending one, which would drop a queued release. The
-# runner set itself (maxRunners: 1) still runs one job at a time.
+# One run per tag. Not the baseline build's group: a release would wait for
+# every queued build there. The runner set itself (maxRunners: 1) still runs
+# one job at a time.
 concurrency:
   group: qfs-release-${{ github.ref }}
   cancel-in-progress: false
@@ -135,7 +135,7 @@ jobs:
       build-deps-only: false
       force-build: false
 
-  # The same job as "Linux x86_64 / Unit Tests" in linux-arc-baseline.yml:
+  # The same job as "Linux x86_64 / Run Unit Tests" in linux-arc-baseline.yml:
   # a release ships only a build whose unit tests pass. Keep the two in step.
   unit-tests-linux-x86_64:
     name: Linux x86_64 / Unit Tests
