@@ -35,3 +35,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     lines = args.files.read_text(encoding="utf-8").splitlines()
     print(build_scope(json.loads(args.pull.read_text(encoding="utf-8")), [json.loads(l) for l in lines if l], args.sha))
+
+# Throwaway line for the build queue check (a), never merged.
