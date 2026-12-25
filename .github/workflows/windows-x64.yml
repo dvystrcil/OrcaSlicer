@@ -168,9 +168,11 @@ jobs:
           ccache -s
           exit $rc
 
-      # Also after a failed build, so that the next try compiles only what changed.
+      # Only on the base branch: every other branch can load that copy, but not each other's, and at
+      # 800 MB each they push the useful caches out of the repository's 10 GB. Also after a failed
+      # build, so that the next try compiles only what changed.
       - name: Save the compiler cache
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/baseline-2.5.4' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ github.workspace }}/.ccache
