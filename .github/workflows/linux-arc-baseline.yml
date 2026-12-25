@@ -4,10 +4,11 @@ name: Linux baseline build
 # reusing upstream's build_check_cache / build_deps / build_orca workflows.
 #
 # The self-hosted runner only ever runs code from THIS repository:
-#   - a pull request from a fork is skipped here (both jobs), and the repository
-#     requires maintainer approval before any outside contributor's workflow
-#     runs at all -- the approval is the real gate, because a fork PR can edit
-#     this file;
+#   - a pull request from a fork is skipped here (every job on that runner; the
+#     required unit test check then fails), and the repository requires
+#     maintainer approval before any outside contributor's workflow runs at
+#     all -- the approval is the real gate, because a fork PR can edit this
+#     file;
 #   - no secrets are passed to the reusable workflows (the Linux build needs
 #     none);
 #   - the runner itself is unprivileged: the preflight below fails the run if
@@ -21,18 +22,59 @@ on:
       - baseline-2.5.4
   workflow_dispatch:
 
-# Serialize this expensive native C++ build across branch and PR runs.
+# Serialize this expensive native C++ build across branch and PR runs. Waiting
+# runs queue up (100 at most). Without queue: max GitHub keeps one, and cancels
+# it when the next run arrives (dvystrcil/OrcaSlicer#31).
 concurrency:
   group: orcaslicer-linux-baseline
+  queue: max
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  # What this run has to do: build, docs or outdated (scripts/linux_build_scope.py).
+  # Not a paths filter on the workflow: the required checks would then never
+  # report, and a documentation pull request could not be merged.
+  scope:
+    name: What to build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts/linux_build_scope.py
+          sparse-checkout-cone-mode: false
+      - name: Read the pull request as it is now
+        id: scope
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          scope=build
+          if [ -n "$PULL" ]; then
+            api="repos/$GITHUB_REPOSITORY/pulls/$PULL"
+            gh api --paginate "$api/files?per_page=100" --jq '.[] | {filename, previous_filename}' > "$RUNNER_TEMP/files.jsonl"
+            gh api "$api" > "$RUNNER_TEMP/pull.json"
+            scope=$(python3 scripts/linux_build_scope.py --pull "$RUNNER_TEMP/pull.json" --files "$RUNNER_TEMP/files.jsonl" --sha "$SHA")
+          fi
+          echo "scope=$scope" | tee -a "$GITHUB_OUTPUT"
+
   runner-preflight:
     name: Runner is unprivileged
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: scope
+    if: needs.scope.outputs.scope != 'outdated'
     runs-on: orcaslicer-runner
     timeout-minutes: 5
     steps:
@@ -84,7 +126,8 @@ jobs:
 
   linux-x86_64:
     name: Linux x86_64
-    needs: runner-preflight
+    needs: [scope, runner-preflight]
+    if: needs.scope.outputs.scope == 'build'
     uses: ./.github/workflows/build_check_cache.yml
     with:
       os: orcaslicer-runner
@@ -98,9 +141,8 @@ jobs:
   # file takes third-party actions by tag and fetches a CMake, and this runner
   # already has CMake. Tests labelled RequiresApp are skipped by the script.
   unit-tests-linux-x86_64:
-    name: Linux x86_64 / Unit Tests
+    name: Linux x86_64 / Run Unit Tests
     needs: linux-x86_64
-    if: ${{ !cancelled() && success() }}
     runs-on: orcaslicer-runner
     timeout-minutes: 45
     env:
@@ -147,3 +189,33 @@ jobs:
           path: ctest_results.xml
           retention-days: 5
           if-no-files-found: warn
+
+  # The check the branch protection requires. GitHub counts a skipped job as
+  # passed, and a failed build skips the job above, so this one always runs and
+  # says what happened.
+  unit-tests-verdict:
+    name: Linux x86_64 / Unit Tests
+    needs: [scope, linux-x86_64, unit-tests-linux-x86_64]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Built and tested, or nothing to build
+        shell: bash
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          SCOPE: ${{ needs.scope.outputs.scope }}
+          BUILD: ${{ needs.linux-x86_64.result }}
+          TESTS: ${{ needs.unit-tests-linux-x86_64.result }}
+        run: |
+          case "$SCOPE_RESULT/$SCOPE/$BUILD/$TESTS" in
+            success/build/success/success) echo "Built, and the unit tests passed." ;;
+            success/docs/skipped/skipped) echo "Only documentation changed: nothing to build." ;;
+            success/outdated/*)
+              echo "::error::Not built: the pull request is closed or has a newer commit, which has its own run."
+              exit 1 ;;
+            *)
+              echo "::error::Not built and tested. What to build: $SCOPE_RESULT (${SCOPE:-unknown}), build: $BUILD, unit tests: $TESTS."
+              exit 1 ;;
+          esac
