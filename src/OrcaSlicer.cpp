@@ -1340,6 +1340,12 @@ int CLI::run(int argc, char **argv)
     // webview, so closing one from the keyboard (e.g. Enter in the Speed Dial) leaves it hidden
     // app-wide (WebView2Feedback#5687). Must be set before the first webview is created.
     boost::nowide::setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-features=HideCursorWhileTyping", /* replace */ false);
+
+    // Orca QFS: wxWidgets puts WebView2's data in %LOCALAPPDATA%\SLIC3R_APP_KEY, the folder of a stock
+    // OrcaSlicer. WebView2 creates no page in a folder that a running program uses with another
+    // language, so the setup wizard and the Home tab stayed empty. This variable overrides wxWidgets.
+    if (const char *local_app_data = boost::nowide::getenv("LOCALAPPDATA"); local_app_data && *local_app_data)
+        boost::nowide::setenv("WEBVIEW2_USER_DATA_FOLDER", Slic3r::qfs_data_dir_in(local_app_data).c_str(), /* replace */ false);
 #endif
 
 	// Switch boost::filesystem to utf8.
