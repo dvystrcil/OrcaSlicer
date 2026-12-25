@@ -300,10 +300,10 @@ modules:
         sha256: ee8fb9b30eb60850431b4656447080e3737b56e45719c92b67f245950609f86e
         dest: external-packages/OpenCV
 
-      # CPython 3.12.13
+      # CPython 3.12.16
       - type: file
-        url: https://www.python.org/ftp/python/3.12.13/Python-3.12.13.tar.xz
-        sha256: c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684
+        url: https://www.python.org/ftp/python/3.12.16/Python-3.12.16.tar.xz
+        sha256: b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c
         dest: external-packages/python3
 
       # wxInspector 1.0.0

@@ -1,6 +1,6 @@
 # Applied as PATCH_COMMAND for CPython on Windows, from the extracted source directory.
 #
-# CPython 3.12.13 raises the _winapi.CreateProcess audit event with PySys_Audit format "uuu",
+# CPython 3.12 (still so in 3.12.16) raises the _winapi.CreateProcess audit event with PySys_Audit format "uuu",
 # although command_line is a Python object: audit hooks receive garbage instead of the command
 # line. PluginAuditManager turns that argument into a process grant's target, so the prompt
 # named the wrong executable and the grant it saved could not cover a real call. The patch
