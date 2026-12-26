@@ -64,6 +64,14 @@ class WindowsWorkflow(unittest.TestCase):
         self.assertRegex(job, r"gh release create .* --draft ")
         self.assertRegex(job, r"--prerelease")
 
+    def test_only_the_base_branch_saves_the_compiler_cache(self):
+        # Other branches can load what the base branch saved, but not each other's. At 800 MB each
+        # their own copies push the useful caches out of the 10 GB a repository gets.
+        steps = [s for s in re.split(r"(?m)^      - ", self.code)
+                 if "actions/cache/save@" in s and "ccache-windows" in s]
+        self.assertEqual(len(steps), 1)
+        self.assertRegex(steps[0], r"(?m)^        if: \$\{\{ !cancelled\(\) && github\.ref == 'refs/heads/baseline-2\.5\.4' \}\}$")
+
     def test_actions_are_pinned_to_a_commit(self):
         uses = re.findall(r"uses:\s*(\S+)", self.code)
         self.assertTrue(uses)
