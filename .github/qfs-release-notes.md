@@ -39,6 +39,7 @@ This release is for **Linux x86_64** and **Windows x64**. There are no macOS or 
   To go back to OrcaCloud, click "Reset to OrcaCloud". Preset sync needs stealth mode off.
 - **Clearer upload errors for Klipper printers.** When Moonraker cannot save an uploaded file, QFS names the cause and what to do: the printer's storage is full or read-only, a folder is missing, the permissions are wrong, or the file name is too long. The server's own message stays below it.
 - **A warning before an upload that does not fit.** QFS asks a Klipper printer (Moonraker) for its free space before it uploads. If the G-code file is larger, QFS shows both sizes and lets you cancel or upload anyway. A printer that does not report its free space gets the upload as before.
+- **Its own update check.** QFS looks for new QFS releases, not for new versions of stock OrcaSlicer. See [Update check](#update-check).
 - **Its own name in the About window.** Help → About shows the QFS version, says that QFS is a modified version of OrcaSlicer, and links to the place to report QFS problems.
 - **A fix for a CLI crash.** The command line no longer crashes (segmentation fault) on a project whose presets leave out the filament diameter.
 
@@ -56,6 +57,14 @@ QFS keeps its **own configuration folder**, apart from stock OrcaSlicer, so you 
 - To use your presets, sign in to OrcaCloud (the default) and sync them, or export them from stock OrcaSlicer and import them in QFS.
 - QFS keeps its own OrcaCloud sign-in. Signing in or out in QFS does not sign stock OrcaSlicer in or out.
 - `--datadir <folder>` still chooses any other folder.
+
+## Update check
+
+At each start, and when you choose Help → Check for Updates, QFS asks GitHub (`api.github.com`) for the list of QFS releases.
+
+- **What it sends:** a normal web request that names the program and its OrcaSlicer version (`OrcaSlicer/@ORCA_VERSION@`). It sends no install ID and nothing about your computer. As with every web request, GitHub sees your IP address.
+- **Stealth mode** turns off the check at start. Help → Check for Updates still works.
+- **Printer profile updates are separate.** They still come from OrcaSlicer's server (`check-version.orcaslicer.com`), which receives printer vendor names, installed profile versions and the OrcaSlicer version. The automatic check is off in stealth mode.
 
 ## Licence
 
