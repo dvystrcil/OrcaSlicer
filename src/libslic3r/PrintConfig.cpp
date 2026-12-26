@@ -873,6 +873,34 @@ std::set<NozzleVolumeType> get_extruder_supported_nozzle_volume_types(const Dyna
     return supported_types;
 }
 
+std::vector<int> get_printer_filament_variant_columns(const std::vector<std::string> &filament_variants,
+                                                      const DynamicPrintConfig &printer_config,
+                                                      const std::vector<int> &nozzle_volume_types)
+{
+    const auto *extruder_types = printer_config.option<ConfigOptionEnumsGeneric>("extruder_type");
+    std::set<int> columns;
+    bool          missing = false;
+    for (int extruder = 0; extruder_types && extruder < int(extruder_types->values.size()); ++extruder) {
+        std::set<NozzleVolumeType> volume_types = get_extruder_supported_nozzle_volume_types(printer_config, extruder);
+        if (extruder < int(nozzle_volume_types.size()) && nozzle_volume_types[extruder] != nvtHybrid)
+            volume_types.insert(NozzleVolumeType(nozzle_volume_types[extruder]));
+        for (NozzleVolumeType volume_type : volume_types) {
+            const std::string variant = get_extruder_variant_string(ExtruderType(extruder_types->values[extruder]), volume_type);
+            const auto        it      = std::find(filament_variants.begin(), filament_variants.end(), variant);
+            if (it == filament_variants.end())
+                missing = true;
+            else
+                columns.insert(int(it - filament_variants.begin()));
+        }
+    }
+    if (columns.empty())
+        for (int column = 0; column < int(filament_variants.size()); ++column)
+            columns.insert(column);
+    else if (missing)
+        columns.insert(0);
+    return {columns.begin(), columns.end()};
+}
+
 std::string get_nozzle_volume_type_string(NozzleVolumeType nozzle_volume_type)
 {
     if (nozzle_volume_type > nvtMaxNozzleVolumeType) {

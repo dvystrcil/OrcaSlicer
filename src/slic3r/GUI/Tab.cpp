@@ -619,7 +619,7 @@ void Tab::create_preset_tab()
         m_variant_combo->SetFont(Label::Body_11);
         m_variant_combo->Bind(wxCUSTOMEVT_MULTISWITCH_SELECTION, [this](auto &evt) {
             evt.Skip();
-            switch_excluder(evt.GetInt());
+            switch_excluder(selected_variant_column());
             reload_config();
             update_changed_ui();
             toggle_options();
@@ -1323,6 +1323,8 @@ void Tab::check_extruder_options_status(int index, bool &sys_extruder, bool &mod
             nozzle_type,
             variant_keys.second
         );
+    } else if (m_variant_combo && index < int(m_variant_columns.size())) {
+        config_index = m_variant_columns[index];
     }
 
     for (auto page : pages_to_check) {
@@ -4703,7 +4705,7 @@ void TabFilament::update_filament_overrides_page(const DynamicPrintConfig* print
                                             // "filament_seam_gap"
                                         };
 
-    const int selection = m_variant_combo ? m_variant_combo->GetSelection() : 0;
+    const int selection = selected_variant_column();
     auto opt = dynamic_cast<ConfigOptionVectorBase *>(m_config->option("filament_retraction_length"));
     const int extruder_idx = selection < 0 || selection >= static_cast<int>(opt->size()) ? 0 : selection;
 
@@ -5208,7 +5210,7 @@ void TabFilament::update_description_lines()
 
 unsigned int TabFilament::selected_variant_index() const
 {
-    return m_variant_combo ? std::max(0, m_variant_combo->GetSelection()) : 0;
+    return selected_variant_column();
 }
 
 void TabFilament::toggle_options()
@@ -9047,15 +9049,19 @@ void Tab::update_extruder_variants(int extruder_id, bool reload)
         if (extruder_id >= 0)
             return;
 
-        const int selection = m_variant_combo->GetSelection();
-        auto      options   = generate_extruder_options();
+        const int column  = selected_variant_column();
+        update_variant_columns();
+        auto      options = generate_extruder_options();
         m_variant_combo->SetOptions(options);
         int item_n = options.empty() ? 0 : options.size();
         int h_pad  = item_n > 6 ? 6 : (item_n > 4 ? 8 : (item_n > 2 ? 20 : 36));
         m_variant_combo->SetButtonPadding(wxSize(h_pad, 3));
 
-        if (!options.empty())
-            m_variant_combo->SetSelection(selection < 0 || selection >= (int) options.size() ? 0 : selection);
+        // Keep editing the same variant when the printer still has it.
+        if (!options.empty()) {
+            const auto it = std::find(m_variant_columns.begin(), m_variant_columns.end(), column);
+            m_variant_combo->SetSelection(it == m_variant_columns.end() ? 0 : int(it - m_variant_columns.begin()));
+        }
 
         m_variant_combo->Enable(options.size() > 1);
     }
@@ -9103,6 +9109,21 @@ static wxString extruder_display_name(PresetBundle &bundle, int extruder, ToolHe
                                                               ToolHeadComponent::Nozzle, name_case, short_name));
 }
 
+void Tab::update_variant_columns()
+{
+    const auto *variants       = m_config->option<ConfigOptionStrings>("filament_extruder_variant");
+    const auto *nozzle_volumes = m_preset_bundle->project_config.option<ConfigOptionEnumsGeneric>("nozzle_volume_type");
+    m_variant_columns = get_printer_filament_variant_columns(variants ? variants->values : std::vector<std::string>(),
+                                                             m_preset_bundle->printers.get_edited_preset().config,
+                                                             nozzle_volumes ? nozzle_volumes->values : std::vector<int>());
+}
+
+int Tab::selected_variant_column() const
+{
+    const int selection = m_variant_combo ? std::max(0, m_variant_combo->GetSelection()) : 0;
+    return selection < int(m_variant_columns.size()) ? m_variant_columns[selection] : 0;
+}
+
 std::vector<wxString> Tab::generate_extruder_options()
 {
     std::vector<wxString> options;
@@ -9111,7 +9132,12 @@ std::vector<wxString> Tab::generate_extruder_options()
         if (!variants)
             return options;
 
-        for (auto &v : variants->values) {
+        if (m_variant_columns.empty())
+            update_variant_columns();
+        for (int column : m_variant_columns) {
+            if (column >= int(variants->values.size()))
+                continue;
+            const std::string &v = variants->values[column];
             std::string drive, nozzle;
 
             static std::vector<std::string> known_nozzle_types;
@@ -9345,9 +9371,7 @@ void Tab::switch_excluder(int extruder_id, bool reload)
                 return;
         }
     } else if (m_variant_combo) {
-        int current_variant = m_variant_combo->GetSelection();
-        if (current_variant < 0)
-            current_variant = 0;
+        const int current_variant = selected_variant_column();
         if (extruder_id == -1)
             extruder_id = current_variant;
         else if (extruder_id != current_variant)
@@ -9426,7 +9450,7 @@ void Tab::switch_excluder(int extruder_id, bool reload)
 void Tab::sync_excluder()
 {
     // Orca: copies the modified values of the switch's selection to the extruders that can take them, or, on the
-    // filament tab, to the filament's other nozzle variants. Each option keeps its values at its own position in every
+    // filament tab, to the filament's other nozzle variants the printer has. Each option keeps its values at its own position in every
     // column: the variant column of the active nozzle, the extruder for per-extruder options of the printer's Extruder
     // page, the variant for a filament.
     const bool extruder_page = is_printer_extruder_page(m_active_page);
@@ -9434,7 +9458,7 @@ void Tab::sync_excluder()
     const int          stride    = m_active_page->title().StartsWith("Motion ability") ? 2 : 1;
     const Preset::Type base_type = m_type >= Preset::TYPE_COUNT ? Preset::TYPE_PRINT : m_type;
     const auto        *extruders = m_preset_bundle->printers.get_edited_preset().config.option<ConfigOptionEnumsGeneric>("extruder_type");
-    const int          source    = m_variant_combo ? std::max(0, m_variant_combo->GetSelection()) : get_current_active_extruder();
+    const int          source    = m_variant_combo ? selected_variant_column() : get_current_active_extruder();
     const NozzleVolumeType active_nozzle = m_variant_combo ? NozzleVolumeType::nvtStandard : get_actual_nozzle_volume_type(source);
     const std::vector<int> targets       = m_variant_combo ? std::vector<int>() : get_extruder_sync_targets(source);
     auto position = [&](const std::string &key, int column) -> int {
@@ -9453,9 +9477,7 @@ void Tab::sync_excluder()
     // Extruders, or a filament's nozzle variants, in order.
     std::vector<int> columns;
     if (m_variant_combo) {
-        const auto *variants = m_config->option<ConfigOptionStrings>("filament_extruder_variant");
-        for (int variant = 0; variants != nullptr && variant < int(variants->size()); ++variant)
-            columns.push_back(variant);
+        columns = m_variant_columns;
     } else if (extruder_page) {
         for (int extruder = 0; extruder < m_preset_bundle->get_printer_extruder_count(); ++extruder)
             columns.push_back(extruder);
@@ -9526,7 +9548,8 @@ void Tab::sync_excluder()
     // Orca: the columns are named by this tab's switch tags.
     const std::vector<wxString> tags = generate_extruder_options();
     auto tag_name = [&](int column) {
-        const size_t tag = m_variant_combo ? size_t(column) : size_t(calculate_selection_index_for_extruder(column, active_nozzle));
+        const size_t tag = m_variant_combo ? size_t(std::find(m_variant_columns.begin(), m_variant_columns.end(), column) - m_variant_columns.begin()) :
+                                             size_t(calculate_selection_index_for_extruder(column, active_nozzle));
         return tag < tags.size() ? tags[tag] : wxString::Format("T%d", column + 1);
     };
     // A Bambu dual-nozzle printer's message names its nozzles within a sentence; the others use the tags.
