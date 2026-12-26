@@ -37,6 +37,7 @@
 
 #include <functional>
 
+class Label;
 class TextInput;
 
 namespace Slic3r {
@@ -104,11 +105,13 @@ private:
     // Server row: lets the user point the Orca cloud agent at a self-hosted server.
     ::TextInput* m_server_input { nullptr };
     void add_server_row(wxSizer* sizer);
+    // A line of text that always wraps to the width of the dialog.
+    Label* add_note(wxSizer* sizer, const wxString& text);
     void use_typed_server();
     void use_orca_cloud();
     void switch_server(const CloudServerUrls& next, const std::function<void(AppConfig&)>& save_choice);
     // Shown in place of the login page until a server is chosen.
-    wxStaticText* m_choose_note { nullptr };
+    Label* m_choose_note { nullptr };
     bool          server_missing() const;
     void reload_login_page();
 

@@ -62,6 +62,7 @@
 #include <slic3r/GUI/Widgets/HyperLink.hpp> // ORCA
 #include "slic3r/GUI/MsgDialog.hpp"
 #include "slic3r/GUI/Widgets/Button.hpp"
+#include "slic3r/GUI/Widgets/Label.hpp"
 #include "slic3r/GUI/Widgets/StateColor.hpp"
 #include "slic3r/GUI/Widgets/TextInput.hpp"
 
@@ -310,22 +311,32 @@ void ZUserLogin::add_server_row(wxSizer* sizer)
                0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 
     if (server_missing()) {
-        m_choose_note = new wxStaticText(this, wxID_ANY,
+        m_choose_note = add_note(sizer,
             _L("Choose a cloud server to log in to. You can use this program without one.\n\n"
                "To use your own server, type its address and click \"Use\".\n"
                "To use OrcaCloud, click \"Use OrcaCloud\". It is a separate service that Quality-First Slicer (QFS) does not run."));
         m_choose_note->SetForegroundColour(StateColor::darkModeColorFor(wxColour("#262E30")));
-        m_choose_note->Wrap(FromDIP(600));
-        sizer->Add(m_choose_note, 0, wxALL, FromDIP(8));
     }
 
     // Preset sync is what a self-hosted server is for, and stealth mode turns it off. Say so,
     // but leave the choice to the user.
     if (wxGetApp().app_config->get_stealth_mode()) {
-        auto* note = new wxStaticText(this, wxID_ANY, _L("Stealth mode is on: turn it off in Preferences to sync presets with the cloud."));
+        Label* note = add_note(sizer, _L("Stealth mode is on: turn it off in Preferences to sync presets with the cloud."));
         note->SetForegroundColour(StateColor::darkModeColorFor(wxColour("#6B6B6B")));
-        sizer->Add(note, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
     }
+}
+
+Label* ZUserLogin::add_note(wxSizer* sizer, const wxString& text)
+{
+    auto* note = new Label(this, GetFont(), text);
+    sizer->Add(note, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    // Wrap to the width the dialog really has. It can be less than the size asked for: some Linux
+    // desktops draw the window border inside it. Skip() lets the dialog lay out the new height.
+    Bind(wxEVT_SIZE, [this, note](wxSizeEvent& event) {
+        note->Wrap(std::max(1, GetClientSize().GetWidth() - 2 * FromDIP(8)));
+        event.Skip();
+    });
+    return note;
 }
 
 bool ZUserLogin::server_missing() const
