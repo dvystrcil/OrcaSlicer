@@ -35,9 +35,14 @@
 
 #include "slic3r/Utils/ICloudServiceAgent.hpp"
 
+#include <functional>
+
 class TextInput;
 
-namespace Slic3r { namespace GUI {
+namespace Slic3r {
+class AppConfig;
+struct CloudServerUrls;
+namespace GUI {
 
 class ZUserLogin : public wxDialog
 {
@@ -99,7 +104,12 @@ private:
     // Server row: lets the user point the Orca cloud agent at a self-hosted server.
     ::TextInput* m_server_input { nullptr };
     void add_server_row(wxSizer* sizer);
-    void use_server(bool reset);
+    void use_typed_server();
+    void use_orca_cloud();
+    void switch_server(const CloudServerUrls& next, const std::function<void(AppConfig&)>& save_choice);
+    // Shown in place of the login page until a server is chosen.
+    wxStaticText* m_choose_note { nullptr };
+    bool          server_missing() const;
     void reload_login_page();
 
     DECLARE_EVENT_TABLE()

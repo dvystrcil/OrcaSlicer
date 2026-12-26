@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <boost/filesystem.hpp>
 
@@ -6,7 +7,11 @@
 #include <string>
 
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/Thread.hpp"
+#include "libslic3r/Utils.hpp"
 #include "slic3r/Utils/CloudServerUrl.hpp"
+#include "slic3r/Utils/NetworkAgent.hpp"
+#include "slic3r/Utils/NetworkAgentFactory.hpp"
 #include "slic3r/Utils/OrcaCloudServiceAgent.hpp"
 
 using namespace Slic3r;
@@ -14,6 +19,33 @@ using namespace Slic3r;
 namespace {
 
 CloudServerUrlResult check(const std::string& input) { return normalize_cloud_server_url(input); }
+
+// A data folder of its own, removed at the end of the test.
+struct TempDir
+{
+    boost::filesystem::path path{boost::filesystem::temp_directory_path() / boost::filesystem::unique_path("cloud-server-%%%%-%%%%")};
+    TempDir() { boost::filesystem::create_directories(path); }
+    ~TempDir()
+    {
+        boost::system::error_code ec;
+        boost::filesystem::remove_all(path, ec);
+    }
+};
+
+std::shared_ptr<OrcaCloudServiceAgent> orca_agent(const NetworkAgent& agent)
+{
+    return std::dynamic_pointer_cast<OrcaCloudServiceAgent>(agent.get_cloud_agent());
+}
+
+// Leaves the token file of a signed-in user in `dir`, as an earlier run of the program did.
+void store_session(const std::string& dir)
+{
+    OrcaCloudServiceAgent agent(dir);
+    agent.set_config_dir(dir);
+    agent.set_use_encrypted_token_file(true);
+    REQUIRE(agent.set_user_session("", "user-1", "me", "Me", "", "refresh-token"));
+    REQUIRE(boost::filesystem::exists(boost::filesystem::path(dir) / secret_constants::USER_SECRET_FILENAME));
+}
 
 } // namespace
 
@@ -107,17 +139,17 @@ TEST_CASE("Applying a server URL leaves stealth mode and preset sync alone", "[C
     CHECK_FALSE(config.get_bool("sync_user_preset"));
 }
 
-TEST_CASE("Resetting the server clears the three cloud keys", "[CloudServerUrl]")
+TEST_CASE("Choosing OrcaCloud clears the three cloud keys", "[CloudServerUrl]")
 {
     AppConfig config;
     set_cloud_server_url(config, "https://orca.example.com");
-    reset_cloud_server_url(config);
+    choose_orca_cloud(config);
     CHECK(config.get(CLOUD_SERVER_API_URL_KEY).empty());
     CHECK(config.get(CLOUD_SERVER_AUTH_URL_KEY).empty());
     CHECK(config.get(CLOUD_SERVER_CLOUD_URL_KEY).empty());
 }
 
-TEST_CASE("Reconfiguring the agent follows the saved server and returns to the defaults", "[CloudServerUrl]")
+TEST_CASE("Reconfiguring the agent follows the saved server and the choice of OrcaCloud", "[CloudServerUrl]")
 {
     namespace fs = boost::filesystem;
     const fs::path dir = fs::temp_directory_path() / fs::unique_path("cloud-server-url-%%%%-%%%%");
@@ -125,8 +157,7 @@ TEST_CASE("Reconfiguring the agent follows the saved server and returns to the d
 
     {
         auto agent = std::make_unique<OrcaCloudServiceAgent>(dir.string());
-        const std::string default_cloud = agent->get_cloud_base_url();
-        const std::string default_api   = agent->get_cloud_service_host();
+        const CloudServerUrls orca_cloud = OrcaCloudServiceAgent::default_urls();
 
         AppConfig config;
         set_cloud_server_url(config, "https://orca.example.com");
@@ -135,10 +166,10 @@ TEST_CASE("Reconfiguring the agent follows the saved server and returns to the d
         CHECK(agent->get_cloud_service_host() == "https://orca.example.com");
         CHECK(agent->get_cloud_login_url("") == "https://orca.example.com/orcaslicer-login");
 
-        reset_cloud_server_url(config);
+        choose_orca_cloud(config);
         agent->configure_urls(&config);
-        CHECK(agent->get_cloud_base_url() == default_cloud);
-        CHECK(agent->get_cloud_service_host() == default_api);
+        CHECK(agent->get_cloud_base_url() == orca_cloud.cloud);
+        CHECK(agent->get_cloud_service_host() == orca_cloud.api);
     }
 
     boost::system::error_code ec;
@@ -175,7 +206,7 @@ TEST_CASE("A change to any one of the three URLs needs a sign-out", "[CloudServe
     CHECK(server_change_needs_sign_out(current, next));
 }
 
-TEST_CASE("The agent reports its URLs and its compiled defaults", "[CloudServerUrl]")
+TEST_CASE("The agent reports the URLs it uses", "[CloudServerUrl]")
 {
     namespace fs = boost::filesystem;
     const fs::path dir = fs::temp_directory_path() / fs::unique_path("cloud-server-url-%%%%-%%%%");
@@ -184,8 +215,6 @@ TEST_CASE("The agent reports its URLs and its compiled defaults", "[CloudServerU
     {
         auto agent = std::make_unique<OrcaCloudServiceAgent>(dir.string());
         const CloudServerUrls defaults = OrcaCloudServiceAgent::default_urls();
-        CHECK_FALSE(server_change_needs_sign_out(agent->current_urls(), defaults));
-        CHECK(defaults.cloud == agent->get_cloud_base_url());
 
         AppConfig config;
         set_cloud_server_url(config, "https://orca.example.com");
@@ -199,4 +228,119 @@ TEST_CASE("The agent reports its URLs and its compiled defaults", "[CloudServerU
 
     boost::system::error_code ec;
     fs::remove_all(dir, ec);
+}
+
+TEST_CASE("With no server chosen the agent has no address to contact", "[CloudServerUrl]")
+{
+    TempDir   dir;
+    AppConfig config;
+    auto      network = create_agent_from_config(dir.path.string(), &config);
+    auto      agent   = orca_agent(*network);
+    REQUIRE(agent);
+
+    CHECK_FALSE(cloud_server_chosen(config));
+    CHECK_FALSE(agent->has_server());
+    const CloudServerUrls urls = agent->current_urls();
+    CHECK(urls.api.empty());
+    CHECK(urls.auth.empty());
+    CHECK(urls.cloud.empty());
+    CHECK(agent->get_cloud_login_url("en").empty());
+    CHECK(agent->get_bundle_url("b").empty());
+    CHECK(agent->get_plugin_url("p").empty());
+    CHECK(agent->build_web_session_start_url("").empty());
+}
+
+TEST_CASE("With no server chosen a request fails without reporting a server error", "[CloudServerUrl]")
+{
+    TempDir               dir;
+    OrcaCloudServiceAgent agent(dir.path.string());
+    int                   reports = 0;
+    agent.set_on_http_error_fn([&](CloudEvent, unsigned, std::string) { ++reports; });
+    agent.set_on_server_connected_fn([&](CloudEvent, int, int) { ++reports; });
+
+    CHECK(agent.connect_server() != 0);
+    CHECK(agent.refresh_connection() != 0);
+    unsigned    http_code = 1;
+    std::string body;
+    CHECK(agent.get_user_print_info(&http_code, &body) != 0);
+    CHECK(http_code == 0);
+    std::string token, error;
+    CHECK(agent.request_web_session_handoff(token, error, http_code) != 0);
+    CHECK(reports == 0);
+}
+
+TEST_CASE("With no server chosen a stored session is not used", "[CloudServerUrl]")
+{
+    TempDir dir;
+    store_session(dir.path.string());
+    OrcaCloudServiceAgent agent(dir.path.string());
+    agent.set_config_dir(dir.path.string());
+    agent.set_use_encrypted_token_file(true);
+    agent.start();
+    CHECK_FALSE(agent.is_user_login());
+}
+
+TEST_CASE("The choice of a server survives a restart", "[CloudServerUrl]")
+{
+    TempDir           dir;
+    const bool        orca         = GENERATE(true, false);
+    const std::string old_data_dir = data_dir();
+    set_data_dir(dir.path.string());
+    save_main_thread_id(); // AppConfig::save() refuses to run on another thread
+    ScopeGuard restore([&] { set_data_dir(old_data_dir); });
+    {
+        AppConfig config;
+        if (orca)
+            choose_orca_cloud(config);
+        else
+            set_cloud_server_url(config, "https://orca.example.com");
+        config.save();
+    }
+    AppConfig config;
+    REQUIRE(config.load().empty());
+    CHECK(cloud_server_chosen(config));
+    auto network = create_agent_from_config(dir.path.string(), &config);
+    CHECK(orca_agent(*network)->get_cloud_base_url() ==
+          (orca ? OrcaCloudServiceAgent::default_urls().cloud : std::string("https://orca.example.com")));
+}
+
+TEST_CASE("Choosing a server replaces the earlier choice", "[CloudServerUrl]")
+{
+    AppConfig config;
+    choose_orca_cloud(config);
+    set_cloud_server_url(config, "https://orca.example.com");
+    CHECK(config.get(CLOUD_SERVER_CHOICE_KEY).empty());
+    CHECK(cloud_server_chosen(config));
+}
+
+TEST_CASE("An update keeps a user signed in to OrcaCloud who has no saved server", "[CloudServerUrl]")
+{
+    TempDir   dir;
+    AppConfig config;
+    SECTION("the folder of the signed-in user is in use") { config.set("preset_folder", "user-1"); }
+    SECTION("the folder holds a stored session") { store_session(dir.path.string()); }
+
+    auto network = create_agent_from_config(dir.path.string(), &config);
+    CHECK(cloud_server_chosen(config));
+    CHECK_FALSE(server_change_needs_sign_out(orca_agent(*network)->current_urls(), OrcaCloudServiceAgent::default_urls()));
+}
+
+TEST_CASE("An update keeps a user signed in to a self-hosted server", "[CloudServerUrl]")
+{
+    TempDir dir;
+    store_session(dir.path.string());
+    AppConfig config;
+    config.set_bool(SETTING_USE_ENCRYPTED_TOKEN_FILE, true);
+    config.set("preset_folder", "user-1");
+    // Nothing listens on port 1, so the token refresh that start() begins fails at once.
+    set_cloud_server_url(config, "http://127.0.0.1:1");
+
+    auto network = create_agent_from_config(dir.path.string(), &config);
+    auto agent   = orca_agent(*network);
+    agent->set_config_dir(dir.path.string());
+    agent->start();
+    CHECK(agent->is_user_login());
+    CHECK(agent->get_user_id() == "user-1");
+    CHECK(agent->get_cloud_base_url() == "http://127.0.0.1:1");
+    CHECK(config.get(CLOUD_SERVER_CHOICE_KEY).empty());
 }
