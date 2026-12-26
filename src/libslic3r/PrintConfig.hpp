@@ -696,6 +696,15 @@ static std::set<NozzleVolumeType> get_valid_nozzle_volume_type() {
 // holding a mix of nozzles, not a nozzle the profile can offer.
 extern std::set<NozzleVolumeType> get_extruder_supported_nozzle_volume_types(const DynamicPrintConfig &printer_config, int extruder_id);
 
+// QFS: the columns of a filament's `filament_extruder_variant` that this printer can use, ascending. A column counts when it
+// is the extruder's drive type with one of the flow types the extruder supports, or with its selected one (nozzle_volume_types):
+// slicing picks the column by drive type, so a list naming only another drive (a Bowden printer listing "Direct Drive
+// Standard") does not hide it. A variant the filament lacks is sliced with column 0, so that one is added.
+// Every column when none matches.
+std::vector<int> get_printer_filament_variant_columns(const std::vector<std::string> &filament_variants,
+                                                      const DynamicPrintConfig &printer_config,
+                                                      const std::vector<int> &nozzle_volume_types);
+
 std::string get_nozzle_volume_type_string(NozzleVolumeType nozzle_volume_type);
 
 static std::string bed_type_to_gcode_string(const BedType type)
