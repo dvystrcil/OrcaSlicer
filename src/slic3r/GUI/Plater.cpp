@@ -13127,12 +13127,12 @@ void Plater::priv::on_select_preset(wxCommandEvent &evt)
                     cloud_url = orca_agent->get_cloud_base_url();
                 }
             }
-            if (cloud_url.empty())
-                cloud_url = "https://cloud.orcaslicer.com";
+            // Shared profiles are on the cloud server. With none chosen there is nothing to offer.
+            if (!cloud_url.empty()) {
+                std::string explore_url = cloud_url + "/app/bundles/explore?printers=" + encoded_name;
 
-            std::string explore_url = cloud_url + "/app/bundles/explore?printers=" + encoded_name;
-
-            wxGetApp().plater()->get_notification_manager()->push_shared_profiles_notification(explore_url);
+                wxGetApp().plater()->get_notification_manager()->push_shared_profiles_notification(explore_url);
+            }
         }
     }
 

@@ -167,7 +167,9 @@ public:
     void set_auth_base_url(const std::string& url);
     void set_cloud_base_url(const std::string& url);
     std::string get_cloud_base_url() const { return cloud_url(); }
-    // The three base URLs now in use, and the compiled defaults Reset restores.
+    // False until the user chooses a server. The agent then makes no requests and has no session.
+    bool has_server() const { return !cloud_url().empty(); }
+    // The three base URLs now in use, and those of OrcaCloud.
     CloudServerUrls        current_urls() const;
     static CloudServerUrls default_urls();
     void set_use_encrypted_token_file(bool use);

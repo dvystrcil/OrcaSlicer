@@ -5813,6 +5813,24 @@ std::string GUI_App::handle_web_request(std::string cmd)
     return "";
 }
 
+bool GUI_App::ensure_cloud_server()
+{
+    auto orca = get_orca_cloud_agent(m_agent);
+    if (!orca)
+        return false;
+    if (orca->has_server())
+        return true;
+    MessageDialog dlg(mainframe, _L("This page is on a cloud server, and no server is chosen. Choose one in the Login dialog."),
+                      _L("No cloud server chosen"), wxOK | wxCANCEL | wxCENTRE);
+    // TRN Button that opens the Login dialog, where the user chooses the cloud server.
+    dlg.SetButtonLabel(wxID_OK, _L("Choose a server"));
+    if (dlg.ShowModal() != wxID_OK)
+        return false;
+    ShowUserLogin(true, ORCA_CLOUD_PROVIDER);
+    // A server change replaces the agent's addresses, not the agent.
+    return orca->has_server();
+}
+
 void GUI_App::open_orca_cloud(const std::string& next)
 {
     // Remembered so a login while the pane is open re-seeds the same page rather than the default.
@@ -5820,6 +5838,11 @@ void GUI_App::open_orca_cloud(const std::string& next)
     // Deferred: set_cloud_mode() may create the second native webview, so this must not run inside
     // the caller's frame (a webview script-message callback or an ImGui frame).
     CallAfter([this]() {
+        if (!ensure_cloud_server()) {
+            // The homepage already marked its cloud entry as open; put it back.
+            run_script("GotoMenu('recent')");
+            return;
+        }
         if (mainframe != nullptr)
             mainframe->select_tab(TAB_ID_HOME);
         // The Home page is built lazily, so the tab switch may not have created it yet: ensure() builds

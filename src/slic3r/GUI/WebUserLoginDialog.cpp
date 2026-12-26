@@ -181,9 +181,13 @@ ZUserLogin::ZUserLogin(std::shared_ptr<ICloudServiceAgent> cloud_agent)
         // Get the login URL from the injected cloud service agent
         wxString strlang = wxGetApp().current_language_code_safe();
         strlang.Replace("_", "-");
+        // Empty when no server is chosen: the web view then stays empty and hidden until one is.
         TargetUrl = wxString::FromUTF8(m_cloud_agent->get_cloud_login_url(strlang.ToStdString()));
 
-        BOOST_LOG_TRIVIAL(info) << "login url = " << TargetUrl.ToStdString();
+        if (TargetUrl.empty())
+            BOOST_LOG_TRIVIAL(info) << "login: no cloud server chosen";
+        else
+            BOOST_LOG_TRIVIAL(info) << "login url = " << TargetUrl.ToStdString();
 
         m_bbl_user_agent = wxString::Format("BBL-Slicer/v%s", wxGetApp().get_bbl_client_version());
 
@@ -291,15 +295,29 @@ void ZUserLogin::add_server_row(wxSizer* sizer)
     auto* use_button = new Button(this, _L_CONTEXT("Use", "Cloud server"));
     use_button->SetStyle(ButtonStyle::Confirm, ButtonType::Parameter);
     row->Add(use_button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
-    auto* reset_button = new Button(this, _L("Reset to OrcaCloud"));
-    reset_button->SetStyle(ButtonStyle::Regular, ButtonType::Parameter);
-    row->Add(reset_button, 0, wxALIGN_CENTER_VERTICAL);
+    // TRN Button that switches the Login dialog to OrcaCloud, the public cloud service of the OrcaSlicer project.
+    auto* orca_cloud_button = new Button(this, _L("Use OrcaCloud"));
+    orca_cloud_button->SetStyle(ButtonStyle::Regular, ButtonType::Parameter);
+    row->Add(orca_cloud_button, 0, wxALIGN_CENTER_VERTICAL);
 
-    m_server_input->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { use_server(false); });
-    use_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { use_server(false); });
-    reset_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { use_server(true); });
+    m_server_input->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { use_typed_server(); });
+    use_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { use_typed_server(); });
+    orca_cloud_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { use_orca_cloud(); });
 
     sizer->Add(row, 0, wxEXPAND | wxALL, FromDIP(8));
+    sizer->Add(new HyperLink(this, _L("How to run your own server"),
+                             "https://github.com/dvystrcil/orca-config-cloud#8-run-it-yourself-with-docker-compose"),
+               0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+
+    if (server_missing()) {
+        m_choose_note = new wxStaticText(this, wxID_ANY,
+            _L("Choose a cloud server to log in to. You can use this program without one.\n\n"
+               "To use your own server, type its address and click \"Use\".\n"
+               "To use OrcaCloud, click \"Use OrcaCloud\". It is a separate service that Quality-First Slicer (QFS) does not run."));
+        m_choose_note->SetForegroundColour(StateColor::darkModeColorFor(wxColour("#262E30")));
+        m_choose_note->Wrap(FromDIP(600));
+        sizer->Add(m_choose_note, 0, wxALL, FromDIP(8));
+    }
 
     // Preset sync is what a self-hosted server is for, and stealth mode turns it off. Say so,
     // but leave the choice to the user.
@@ -310,44 +328,61 @@ void ZUserLogin::add_server_row(wxSizer* sizer)
     }
 }
 
-void ZUserLogin::use_server(bool reset)
+bool ZUserLogin::server_missing() const
+{
+    auto orca = std::dynamic_pointer_cast<OrcaCloudServiceAgent>(m_cloud_agent);
+    return orca && !orca->has_server();
+}
+
+void ZUserLogin::use_orca_cloud()
+{
+    switch_server(OrcaCloudServiceAgent::default_urls(), choose_orca_cloud);
+}
+
+void ZUserLogin::use_typed_server()
+{
+    if (!m_server_input)
+        return;
+    const CloudServerUrlResult result = normalize_cloud_server_url(into_u8(m_server_input->GetTextCtrl()->GetValue()));
+    wxString message;
+    switch (result.error) {
+    case CloudServerUrlError::None: break;
+    case CloudServerUrlError::Empty: message = _L("Enter the address of the cloud server."); break;
+    case CloudServerUrlError::BadScheme: message = _L("The server address must start with https://."); break;
+    case CloudServerUrlError::InsecureHttp:
+        message = _L("Use https:// for this server. Plain http:// is allowed only for localhost and 127.0.0.1.");
+        break;
+    case CloudServerUrlError::NoHost: message = _L("The server address has no host name."); break;
+    case CloudServerUrlError::NotABaseUrl:
+        message = _L("Enter only the server address, without a query, a fragment, a user name or spaces.");
+        break;
+    }
+    if (!result.ok()) {
+        MessageDialog dlg(this, message, _L("Server"), wxOK | wxICON_WARNING);
+        dlg.ShowModal();
+        return;
+    }
+    const CloudServerUrls next = CloudServerUrls::all(result.url);
+    // OrcaCloud's own address typed in the field is the choice of OrcaCloud: its API and login are
+    // on other hosts than its web pages.
+    if (!server_change_needs_sign_out(next, CloudServerUrls::all(OrcaCloudServiceAgent::default_urls().cloud))) {
+        use_orca_cloud();
+        return;
+    }
+    switch_server(next, [&next](AppConfig& config) { set_cloud_server_url(config, next.cloud); });
+}
+
+void ZUserLogin::switch_server(const CloudServerUrls& next, const std::function<void(AppConfig&)>& save_choice)
 {
     auto orca = std::dynamic_pointer_cast<OrcaCloudServiceAgent>(m_cloud_agent);
     if (!orca || !m_server_input)
         return;
 
-    AppConfig*      config = wxGetApp().app_config;
-    CloudServerUrls next   = OrcaCloudServiceAgent::default_urls();
-    if (!reset) {
-        const CloudServerUrlResult result = normalize_cloud_server_url(into_u8(m_server_input->GetTextCtrl()->GetValue()));
-        wxString message;
-        switch (result.error) {
-        case CloudServerUrlError::None: break;
-        case CloudServerUrlError::Empty: message = _L("Enter the address of the cloud server."); break;
-        case CloudServerUrlError::BadScheme: message = _L("The server address must start with https://."); break;
-        case CloudServerUrlError::InsecureHttp:
-            message = _L("Use https:// for this server. Plain http:// is allowed only for localhost and 127.0.0.1.");
-            break;
-        case CloudServerUrlError::NoHost: message = _L("The server address has no host name."); break;
-        case CloudServerUrlError::NotABaseUrl:
-            message = _L("Enter only the server address, without a query, a fragment, a user name or spaces.");
-            break;
-        }
-        if (!result.ok()) {
-            MessageDialog dlg(this, message, _L("Server"), wxOK | wxICON_WARNING);
-            dlg.ShowModal();
-            return;
-        }
-        next = CloudServerUrls::all(result.url);
-    }
-
+    AppConfig* config = wxGetApp().app_config;
     if (!server_change_needs_sign_out(orca->current_urls(), next)) {
-        // Same servers: keep the session and the page. Reset still clears the keys, so the
-        // defaults keep applying if they ever change.
-        if (reset) {
-            reset_cloud_server_url(*config);
-            config->save();
-        }
+        // Same servers: keep the session and the page.
+        save_choice(*config);
+        config->save();
         m_server_input->GetTextCtrl()->ChangeValue(from_u8(orca->get_cloud_base_url()));
         return;
     }
@@ -361,10 +396,7 @@ void ZUserLogin::use_server(bool reset)
         wxGetApp().request_user_logout(ORCA_CLOUD_PROVIDER, /*user_initiated=*/true);
     m_cloud_agent->user_logout(/*request=*/true);
 
-    if (reset)
-        reset_cloud_server_url(*config);
-    else
-        set_cloud_server_url(*config, next.cloud);
+    save_choice(*config);
     config->save();
 
     // The agent reads the URLs only when it is created; read them again so the new server
@@ -372,6 +404,8 @@ void ZUserLogin::use_server(bool reset)
     orca->configure_urls(config);
     m_server_input->GetTextCtrl()->ChangeValue(from_u8(orca->get_cloud_base_url()));
     BOOST_LOG_TRIVIAL(info) << "login: cloud server set to " << orca->get_cloud_base_url();
+    if (m_choose_note)
+        m_choose_note->Hide();
     reload_login_page();
 }
 
@@ -434,8 +468,11 @@ void ZUserLogin::OnNavigationRequest(wxWebViewEvent &evt)
 void ZUserLogin::OnNavigationComplete(wxWebViewEvent &evt)
 {
     // wxLogMessage("%s", "Navigation complete; url='" + evt.GetURL() + "'");
-    m_browser->Show();
-    Layout();
+    // Some web views report the empty start page too. Keep the note on how to choose visible.
+    if (!server_missing()) {
+        m_browser->Show();
+        Layout();
+    }
     UpdateState();
 }
 

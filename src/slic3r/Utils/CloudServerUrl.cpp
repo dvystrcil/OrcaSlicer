@@ -1,10 +1,16 @@
 #include "CloudServerUrl.hpp"
 
+#include "OrcaCloudServiceAgent.hpp"
+
 #include "libslic3r/AppConfig.hpp"
 
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/algorithm/string/trim.hpp>
+#include <boost/filesystem/operations.hpp>
+#include <boost/filesystem/path.hpp>
+#include <boost/log/trivial.hpp>
+#include <boost/system/error_code.hpp>
 
 #include <cctype>
 
@@ -80,18 +86,40 @@ bool server_change_needs_sign_out(const CloudServerUrls& current, const CloudSer
            comparable(current.cloud) != comparable(next.cloud);
 }
 
+bool cloud_server_chosen(const AppConfig& config)
+{
+    return config.get(CLOUD_SERVER_CHOICE_KEY) == CLOUD_SERVER_CHOICE_ORCA_CLOUD || !config.get(CLOUD_SERVER_API_URL_KEY).empty() ||
+           !config.get(CLOUD_SERVER_AUTH_URL_KEY).empty() || !config.get(CLOUD_SERVER_CLOUD_URL_KEY).empty();
+}
+
 void set_cloud_server_url(AppConfig& config, const std::string& normalized_url)
 {
+    config.erase("app", CLOUD_SERVER_CHOICE_KEY);
     config.set(CLOUD_SERVER_API_URL_KEY, normalized_url);
     config.set(CLOUD_SERVER_AUTH_URL_KEY, normalized_url);
     config.set(CLOUD_SERVER_CLOUD_URL_KEY, normalized_url);
 }
 
-void reset_cloud_server_url(AppConfig& config)
+void choose_orca_cloud(AppConfig& config)
 {
+    config.set(CLOUD_SERVER_CHOICE_KEY, CLOUD_SERVER_CHOICE_ORCA_CLOUD);
     config.erase("app", CLOUD_SERVER_API_URL_KEY);
     config.erase("app", CLOUD_SERVER_AUTH_URL_KEY);
     config.erase("app", CLOUD_SERVER_CLOUD_URL_KEY);
+}
+
+void keep_orca_cloud_of_signed_in_user(AppConfig& config, const std::string& data_dir)
+{
+    if (cloud_server_chosen(config))
+        return;
+    // preset_folder is the signed-in user's ID, and empty after a sign-out.
+    boost::system::error_code ec;
+    const bool signed_in = !config.get("preset_folder").empty() ||
+                           boost::filesystem::exists(boost::filesystem::path(data_dir) / secret_constants::USER_SECRET_FILENAME, ec);
+    if (!signed_in)
+        return;
+    BOOST_LOG_TRIVIAL(info) << "cloud server: keeping OrcaCloud for the signed-in user";
+    choose_orca_cloud(config);
 }
 
 } // namespace Slic3r

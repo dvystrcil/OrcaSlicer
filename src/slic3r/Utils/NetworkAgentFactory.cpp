@@ -1,5 +1,6 @@
 #include "NetworkAgentFactory.hpp"
 #include "CloudProvider.hpp"
+#include "CloudServerUrl.hpp"
 #include "IPrinterAgent.hpp"
 #include "ICloudServiceAgent.hpp"
 #include "BBLPrinterAgent.hpp"
@@ -222,6 +223,7 @@ std::unique_ptr<NetworkAgent> create_agent_from_config(const std::string& log_di
         // create orca cloud agent first
         auto* orca_cloud = dynamic_cast<OrcaCloudServiceAgent*>(agent->get_cloud_agent().get());
         if (orca_cloud) {
+            keep_orca_cloud_of_signed_in_user(*app_config, log_dir);
             orca_cloud->configure_urls(app_config);
         }
 

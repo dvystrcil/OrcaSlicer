@@ -533,9 +533,6 @@ std::string etag_from_headers(const std::string& headers)
 
 OrcaCloudServiceAgent::OrcaCloudServiceAgent(std::string log_dir)
     : log_dir(std::move(log_dir))
-    , api_base_url(ORCA_DEFAULT_API_URL)
-    , auth_base_url(ORCA_DEFAULT_AUTH_URL)
-    , cloud_base_url(ORCA_DEFAULT_CLOUD_URL)
 {
     auth_headers["apikey"]    = ORCA_DEFAULT_PUB_KEY;
     pkce_bundle.loopback_port = choose_loopback_port();
@@ -578,17 +575,18 @@ void OrcaCloudServiceAgent::configure_urls(AppConfig* app_config)
     // Read token storage preference
     m_use_encrypted_token_file = app_config->get_bool(SETTING_USE_ENCRYPTED_TOKEN_FILE);
 
-    // An empty or missing key means the compiled default. This runs again when the Login
-    // dialog changes the server, so a cleared key must restore the default, not keep the old value.
+    // With no server chosen the URLs stay empty, and every request function returns early. This runs
+    // again when the Login dialog changes the server, so a cleared key must not keep the old value.
+    const bool chosen = cloud_server_chosen(*app_config);
     auto value_or = [app_config](const char* key, const char* fallback) {
         std::string value = app_config->get(key);
         return value.empty() ? std::string(fallback) : value;
     };
     {
         std::lock_guard<std::mutex> lock(urls_mutex);
-        api_base_url   = value_or(CONFIG_ORCA_API_URL, ORCA_DEFAULT_API_URL);
-        auth_base_url  = value_or(CONFIG_ORCA_AUTH_URL, ORCA_DEFAULT_AUTH_URL);
-        cloud_base_url = value_or(CONFIG_ORCA_CLOUD_URL, ORCA_DEFAULT_CLOUD_URL);
+        api_base_url   = value_or(CONFIG_ORCA_API_URL, chosen ? ORCA_DEFAULT_API_URL : "");
+        auth_base_url  = value_or(CONFIG_ORCA_AUTH_URL, chosen ? ORCA_DEFAULT_AUTH_URL : "");
+        cloud_base_url = value_or(CONFIG_ORCA_CLOUD_URL, chosen ? ORCA_DEFAULT_CLOUD_URL : "");
     }
     const std::string pub_key = value_or(CONFIG_ORCA_PUB_KEY, ORCA_DEFAULT_PUB_KEY);
     std::lock_guard<std::mutex> lock(headers_mutex);
@@ -721,6 +719,10 @@ static bool parse_stored_secret(const std::string& secret, std::string& out_refr
 int OrcaCloudServiceAgent::start()
 {
     regenerate_pkce();
+
+    // A stored session belongs to a server. With none chosen, it is not this folder's to use.
+    if (auth_url().empty())
+        return BAMBU_NETWORK_SUCCESS;
 
     // Attempt silent sign-in from stored refresh token
     std::string stored_secret;
@@ -1032,6 +1034,8 @@ bool OrcaCloudServiceAgent::run_health_check(const std::atomic_bool* cancel)
 {
     if (cancel && cancel->load())
         return false;
+    if (api_url().empty())
+        return false; // no server chosen: nothing to check, and not an error to report
 
     HttpResult res;
     try {
@@ -1090,6 +1094,8 @@ int OrcaCloudServiceAgent::refresh_connection()
 {
     if (health_check_stopped.load())
         return BAMBU_NETWORK_ERR_CANCELED;
+    if (api_url().empty())
+        return BAMBU_NETWORK_ERR_CONNECTION_TO_SERVER_FAILED;
     bool expected = false;
     if (!health_check_running.compare_exchange_strong(expected, true))
         return BAMBU_NETWORK_SUCCESS;
@@ -2278,6 +2284,11 @@ bool OrcaCloudServiceAgent::resolve_unauthorized(HttpResult& res,
 int OrcaCloudServiceAgent::http_get(const std::string& path, std::string* response_body, unsigned int* http_code,
                                     const std::string& if_none_match, std::string* etag)
 {
+    if (api_url().empty()) {
+        if (http_code)
+            *http_code = 0;
+        return BAMBU_NETWORK_ERR_CONNECT_FAILED;
+    }
     std::string url = api_url() + path;
     BOOST_LOG_TRIVIAL(trace) << "OrcaCloudServiceAgent: GET " << url;
 
@@ -2350,6 +2361,11 @@ int OrcaCloudServiceAgent::http_get(const std::string& path, std::string* respon
 
 int OrcaCloudServiceAgent::http_post(const std::string& path, const std::string& body, std::string* response_body, unsigned int* http_code)
 {
+    if (api_url().empty()) {
+        if (http_code)
+            *http_code = 0;
+        return BAMBU_NETWORK_ERR_CONNECT_FAILED;
+    }
     std::string url = api_url() + path;
     BOOST_LOG_TRIVIAL(trace) << "OrcaCloudServiceAgent: POST " << url;
 
@@ -2415,6 +2431,11 @@ int OrcaCloudServiceAgent::http_post(const std::string& path, const std::string&
 
 int OrcaCloudServiceAgent::http_put(const std::string& path, const std::string& body, std::string* response_body, unsigned int* http_code)
 {
+    if (api_url().empty()) {
+        if (http_code)
+            *http_code = 0;
+        return BAMBU_NETWORK_ERR_CONNECT_FAILED;
+    }
     std::string url = api_url() + path;
     BOOST_LOG_TRIVIAL(trace) << "OrcaCloudServiceAgent: PUT " << url;
 
@@ -2477,6 +2498,11 @@ int OrcaCloudServiceAgent::http_put(const std::string& path, const std::string& 
 
 int OrcaCloudServiceAgent::http_delete(const std::string& path, std::string* response_body, unsigned int* http_code, const std::string& required_user_id)
 {
+    if (api_url().empty()) {
+        if (http_code)
+            *http_code = 0;
+        return BAMBU_NETWORK_ERR_CONNECT_FAILED;
+    }
     std::string url = api_url() + path;
     BOOST_LOG_TRIVIAL(trace) << "OrcaCloudServiceAgent: DELETE " << url;
 
@@ -2555,6 +2581,11 @@ bool OrcaCloudServiceAgent::http_post_token(const std::string& body,
                                             unsigned int* http_code,
                                             const std::string& custom_url)
 {
+    if (auth_url().empty()) {
+        if (http_code)
+            *http_code = 0; // as for a server that cannot be reached
+        return false;
+    }
     std::map<std::string, std::string> headers_copy;
     std::string url;
     {
@@ -2635,6 +2666,11 @@ bool OrcaCloudServiceAgent::http_post_auth(const std::string& path,
                                            std::string* response_body,
                                            unsigned int* http_code)
 {
+    if (auth_url().empty()) {
+        if (http_code)
+            *http_code = 0;
+        return false;
+    }
     std::string url = auth_url() + path + "?scope=local";
     std::string token;
     std::map<std::string, std::string> headers_copy;
@@ -3128,6 +3164,8 @@ std::string OrcaCloudServiceAgent::get_cloud_service_host() { return api_url(); 
 
 std::string OrcaCloudServiceAgent::get_cloud_login_url(const std::string& language)
 {
+    if (!has_server())
+        return "";
     std::string url = cloud_url() + ORCA_CLOUD_LOGIN_PATH;
     if (!language.empty()) {
         url += "?lang=" + language;
@@ -3214,6 +3252,8 @@ int OrcaCloudServiceAgent::request_web_session_handoff(std::string& token_hash, 
     error_code.clear();
     http_code = 0;
 
+    if (api_url().empty())
+        return BAMBU_NETWORK_ERR_CONNECT_FAILED;
     const std::string url = api_url() + ORCA_WEB_SESSION_HANDOFF_PATH;
     BOOST_LOG_TRIVIAL(trace) << "OrcaCloudServiceAgent: POST " << ORCA_WEB_SESSION_HANDOFF_PATH;
 
@@ -3312,7 +3352,7 @@ bool OrcaCloudServiceAgent::unsubscribe_bundle(const std::string& bundle_id)
 }
 
 std::string OrcaCloudServiceAgent::get_bundle_url(const std::string& bundle_id) const
-{ return cloud_url() + "/app/bundles/subscribed-bundles/" + bundle_id; }
+{ return has_server() ? cloud_url() + "/app/bundles/subscribed-bundles/" + bundle_id : std::string(); }
 
 int OrcaCloudServiceAgent::get_subscribed_bundles(std::vector<std::pair<std::string, std::string>>* bundles,
                                                   std::vector<std::string>& notfound,
@@ -3873,7 +3913,7 @@ int OrcaCloudServiceAgent::get_plugin_download_url(const std::string& uuid,
 }
 
 std::string OrcaCloudServiceAgent::get_plugin_url(const std::string& sharing_token) const
-{ return cloud_url() + "/p/" + Http::url_encode(sharing_token); }
+{ return has_server() ? cloud_url() + "/p/" + Http::url_encode(sharing_token) : std::string(); }
 
 int OrcaCloudServiceAgent::subscribe_plugin(const std::string& plugin_uuid)
 {
