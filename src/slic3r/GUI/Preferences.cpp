@@ -1321,6 +1321,7 @@ wxBoxSizer *PreferencesDialog::create_item_description(const wxString &text)
 {
     auto *sizer = new wxBoxSizer(wxHORIZONTAL);
     auto *label = new Label(m_parent, Label::Body_12, text);
+    label->SetForegroundColour(DESIGN_GRAY900_COLOR);
     label->Wrap(FromDIP(DESIGN_DESCRIPTION_WIDTH));
     sizer->AddSpacer(FromDIP(DESIGN_LEFT_MARGIN));
     sizer->Add(label, 0, wxBOTTOM, FromDIP(8));
@@ -2233,7 +2234,7 @@ void PreferencesDialog::create_items()
 
     g_sizer->Add(create_item_network_service(_L("Sync my presets"),
         _L("Keeps your own printer, filament and process presets the same on the cloud server you log in to and on this computer. Sends those presets.\n"
-           "When this is off, presets are not synced automatically. While you are logged in, QFS can still contact the server for your account, for example to renew the login."),
+           "When this is off, presets are not synced automatically. While you are logged in, QFS still contacts the server at each start, to renew the login and to get your plug-in and printer lists."),
         NetworkService::PresetSync));
 
     g_sizer->Add(create_item_network_service(_L("Bambu Lab services"),
