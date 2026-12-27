@@ -72,7 +72,7 @@ Preferences → Online → "Network access" has one option for each service that
 | **Bambu Lab services** | `api.bambulab.com` or `api.bambulab.cn`, and `e.bambulab.com` | The versions of the configuration files and the network plug-in, the printer type and error codes | On only with a Bambu Lab printer |
 
 - **An option covers what QFS does by itself.** What you ask for still runs, such as Help → Check for Updates.
-- **While you are logged in**, QFS contacts your cloud server for your account, also with "Sync my presets" off. Log out to stop that.
+- **While you are logged in**, QFS can contact your cloud server for your account, for example to renew the login, also with "Sync my presets" off. Log out to stop that.
 - **Plug-ins are not fully covered.** Python plug-ins and the Bambu network plug-in can make their own connections.
 - **After the update**, stealth mode and preset sync keep the values you had.
 - **"Update printer profiles" is the old setting "Update built-in presets automatically".** In earlier versions that setting did nothing. If you turned it off before, the automatic profile updates now stop. Turn it on to get them again.

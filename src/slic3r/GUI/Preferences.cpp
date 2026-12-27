@@ -1330,16 +1330,16 @@ wxBoxSizer *PreferencesDialog::create_item_description(const wxString &text)
 wxBoxSizer *PreferencesDialog::create_item_network_service(const wxString &title, const wxString &description, NetworkService service)
 {
     auto checkbox = new ::CheckBox(m_parent);
-    checkbox->SetValue(app_config->network_service_setting(service));
+    checkbox->SetValue(network_service_setting(*app_config, service));
     checkbox->SetToolTip(title);
     checkbox->Enable(!app_config->get_stealth_mode());
     m_network_service_checkboxes.push_back(checkbox);
 
     checkbox->Bind(wxEVT_TOGGLEBUTTON, [this, checkbox, service](wxCommandEvent &e) {
         const bool on = checkbox->GetValue();
-        app_config->set_bool(AppConfig::network_service_key(service), on);
+        app_config->set_bool(network_service_key(service), on);
         app_config->save();
-        BOOST_LOG_TRIVIAL(info) << "network service " << AppConfig::network_service_key(service) << ": " << (on ? "on" : "off");
+        BOOST_LOG_TRIVIAL(info) << "network service " << network_service_key(service) << ": " << (on ? "on" : "off");
         if (service == NetworkService::PresetSync) {
             if (on)
                 wxGetApp().start_sync_user_preset();
@@ -2233,7 +2233,7 @@ void PreferencesDialog::create_items()
 
     g_sizer->Add(create_item_network_service(_L("Sync my presets"),
         _L("Keeps your own printer, filament and process presets the same on the cloud server you log in to and on this computer. Sends those presets.\n"
-           "When this is off, presets are not synced automatically. While you are logged in, QFS still contacts the server for your account."),
+           "When this is off, presets are not synced automatically. While you are logged in, QFS can still contact the server for your account, for example to renew the login."),
         NetworkService::PresetSync));
 
     g_sizer->Add(create_item_network_service(_L("Bambu Lab services"),

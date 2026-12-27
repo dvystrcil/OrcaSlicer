@@ -23,7 +23,7 @@
 #include "Widgets/SpinInput.hpp"
 #include "Widgets/TabCtrl.hpp"
 #include "slic3r/Utils/bambu_networking.hpp"
-#include "libslic3r/AppConfig.hpp"
+#include "libslic3r/NetworkServices.hpp"
 
 namespace Slic3r { namespace GUI {
 
