@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/stale_compiler_caches.py"
 WORKFLOW = ROOT / ".github/workflows/compiler-cache-cleanup.yml"
-BASE = "refs/heads/baseline-2.5.4"
+BASE = "refs/heads/qfs"
 LINUX, WINDOWS = "ccache-Linux-amd64", "ccache-windows-x64-clang"
 
 

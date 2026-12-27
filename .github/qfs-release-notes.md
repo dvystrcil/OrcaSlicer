@@ -3,6 +3,10 @@
 QFS is not an official OrcaSlicer release. Report problems to [dvystrcil/OrcaSlicer](https://github.com/dvystrcil/OrcaSlicer/issues), not to upstream OrcaSlicer.
 The project's goals and decisions are in [quality-first-slicer](https://github.com/dvystrcil/quality-first-slicer#readme).
 
+## What changed
+
+@CHANGES@
+
 ## Download
 
 This release is for **Linux x86_64** and **Windows x64**. There are no macOS or ARM builds.

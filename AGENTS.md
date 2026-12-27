@@ -29,11 +29,22 @@ ctest --test-dir ./tests/fff_print -C Release
 
 ## Pull Request Builds (this fork)
 
-`.github/workflows/linux-arc-baseline.yml` builds pull requests into `baseline-2.5.4` on one self-hosted runner, one at a time. Waiting runs stay in line.
+`.github/workflows/linux-arc-baseline.yml` builds pull requests into `qfs` on one self-hosted runner, one at a time. Waiting runs stay in line.
 
 - A pull request that changes only documentation skips the native build. `scripts/linux_build_scope.py` decides what counts as documentation; when in doubt it builds.
 - `Linux x86_64 / Unit Tests` is the required check. It passes only when the build and its tests passed, or when only documentation changed. A skipped `Run Unit Tests` row alone proves nothing: read `What to build` to see why.
 - A run whose commit was replaced, or whose pull request was closed, stops without building.
+
+## Branch, releases and OrcaSlicer updates (this fork)
+
+`qfs` is the only working branch, whatever OrcaSlicer version it is based on (`version.inc`). Why it works this way: [decision 0012](https://github.com/dvystrcil/quality-first-slicer/blob/main/docs/decisions/0012-nightly-releases-and-upstream-merges.md).
+
+- **Nightly release.** `.github/workflows/qfs-nightly.yml` runs every night. If something users download changed since the last public release, it tags `qfs-<orca version>-<n>`, and `qfs-release.yml` builds, tests and publishes it. So whatever is merged into `qfs` is public the next morning. `scripts/qfs_nightly.py` lists what does not count as a change; when in doubt it releases.
+- **A tag pushed by hand** only makes a draft.
+- **The pull request title becomes a line in the release notes.** Write it for a user.
+- **A failed run** opens an issue "QFS nightly: ...", and the next good run closes it.
+- **Vulnerable libraries.** `.github/workflows/qfs-library-watch.yml` looks up the bundled libraries in the OSV database every day and keeps one issue per library. A new library in `deps/` has to be listed in `scripts/library_watch.py`; a test checks that.
+- **OrcaSlicer point releases** arrive as a pull request that merges the upstream tag. Merge it with **"Create a merge commit"**, never squash or rebase: otherwise git does not know that the upstream commits are in, and the next update conflicts with all of them. Every other pull request is squashed.
 
 ## Documentation
 

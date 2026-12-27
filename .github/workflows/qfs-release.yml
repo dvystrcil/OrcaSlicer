@@ -6,24 +6,34 @@ name: QFS release (draft)
 # Then it creates a DRAFT GitHub Release with QFS-<orca version>-<n>-x86_64.AppImage,
 # QFS-<orca version>-<n>-windows-x64-portable.zip and a .sha256 file for each.
 #
-# This workflow never publishes. A draft is visible only to people with write
-# access; the owner publishes it by hand. The licensing sign-off in
-# dvystrcil/quality-first-slicer#62 gates that step, not this workflow.
+# A tag that somebody pushes stops there: a draft is visible only to people with
+# write access, and the owner publishes it by hand. qfs-nightly.yml starts this
+# workflow on a tag with publish=true, and then the last job makes the draft
+# public, if everything passed and the tag is on the branch qfs
+# (dvystrcil/quality-first-slicer, decision 0012).
 #
 # The inherited publish_release.yml is upstream's flow (all platforms, a
 # release publisher variable) and is not used here.
 #
 # Same self-hosted runner rules as linux-arc-baseline.yml:
-#   - only a tag push in THIS repository runs it: no pull_request trigger, and
-#     every job is skipped in a fork (pushing a tag needs write access);
+#   - only a tag in THIS repository runs it: no pull_request trigger, and every
+#     job is skipped in a fork (pushing a tag or starting it needs write access);
 #   - no secrets are passed to the reusable workflows; the only token is the
-#     default GITHUB_TOKEN, with contents: write on the release job alone;
+#     default GITHUB_TOKEN, with contents: write on the draft and publish jobs
+#     and issues: write on the report job alone;
 #   - the runner is unprivileged: the preflight fails the run if it is root
 #     or can use sudo.
 on:
   push:
     tags:
       - 'qfs-*'
+  # On a tag, for example: gh workflow run qfs-release.yml --ref qfs-2.5.4-6
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Make the release public when everything passed
+        type: boolean
+        default: false
 
 # One run per tag. Not the baseline build's group: a release would wait for
 # every queued build there. The runner set itself (maxRunners: 1) still runs
@@ -109,15 +119,15 @@ jobs:
             echo "::error::a release (draft or published) for $TAG already exists; delete the draft to rebuild it"
             exit 1
           fi
-          # A tag off baseline-2.5.4 (a test tag on a throwaway branch) still
+          # A tag off qfs (a test tag on a throwaway branch) still
           # builds, so the workflow can be tried before it merges, but its
           # draft is titled TEST and marked as a pre-release.
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/baseline-2.5.4...$GITHUB_SHA" --jq .status)
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/qfs...$GITHUB_SHA" --jq .status)
           if [ "$status" = "identical" ] || [ "$status" = "behind" ]; then
             on_baseline=true
           else
             on_baseline=false
-            echo "::warning::$TAG ($GITHUB_SHA) is not on baseline-2.5.4 (compare: $status); the draft will be titled TEST"
+            echo "::warning::$TAG ($GITHUB_SHA) is not on qfs (compare: $status); the draft will be titled TEST"
           fi
           {
             echo "version=$version"
@@ -125,6 +135,38 @@ jobs:
             echo "on-baseline=$on_baseline"
           } >> "$GITHUB_OUTPUT"
           echo "TAG-OK $TAG version=$version n=$n on-baseline=$on_baseline"
+
+  # Needs the history, which the other jobs do not fetch.
+  changes:
+    name: What changed
+    needs: release-tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      text: ${{ steps.changes.outputs.text }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            scripts
+            version.inc
+          sparse-checkout-cone-mode: false
+      - name: List the changes since the last public release
+        id: changes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | {tag_name, draft}' > "$RUNNER_TEMP/releases.jsonl"
+          python3 scripts/qfs_nightly.py changes --releases "$RUNNER_TEMP/releases.jsonl" \
+            --tag "$GITHUB_REF_NAME" | tee "$RUNNER_TEMP/changes.md"
+          end="end-$(uuidgen)"
+          { echo "text<<$end"; cat "$RUNNER_TEMP/changes.md"; echo "$end"; } >> "$GITHUB_OUTPUT"
 
   linux-x86_64:
     name: Linux x86_64
@@ -189,7 +231,7 @@ jobs:
 
   draft-release:
     name: Draft release
-    needs: [release-tag, linux-x86_64, unit-tests-linux-x86_64, windows-x64]
+    needs: [release-tag, changes, linux-x86_64, unit-tests-linux-x86_64, windows-x64]
     if: ${{ !cancelled() && success() }}
     runs-on: orcaslicer-runner
     timeout-minutes: 30
@@ -201,6 +243,7 @@ jobs:
       ORCA_VERSION: ${{ needs.release-tag.outputs.version }}
       QFS_VERSION: ${{ needs.release-tag.outputs.qfs-version }}
       ON_BASELINE: ${{ needs.release-tag.outputs.on-baseline }}
+      CHANGES: ${{ needs.changes.outputs.text }}
       # A pre-release does not become the repository's "Latest" release. Set this to
       # false when QFS has run on a real Windows PC (dvystrcil/OrcaSlicer#39, AC5 and AC6).
       PRERELEASE: true
@@ -245,7 +288,9 @@ jobs:
           done
           # The values are checked by the tag regex, so they hold no sed
           # metacharacters other than '.'.
-          sed -e "s|@TAG@|$TAG|g" \
+          printf '%s\n' "${CHANGES:?no list of changes}" > dist/changes.md
+          sed -e "/^@CHANGES@$/{r dist/changes.md" -e "d}" \
+              -e "s|@TAG@|$TAG|g" \
               -e "s|@QFS_VERSION@|$QFS_VERSION|g" \
               -e "s|@ORCA_VERSION@|$ORCA_VERSION|g" \
               -e "s|@APPIMAGE@|$appimage|g" \
@@ -290,7 +335,7 @@ jobs:
           assets=("dist/$appimage" "dist/$appimage.sha256" "dist/$winzip" "dist/$winzip.sha256" dist/source/libmspack_*)
           extra=()
           if [ "$ON_BASELINE" != "true" ]; then
-            title="TEST $title (not on baseline-2.5.4)"
+            title="TEST $title (not on qfs)"
             PRERELEASE=true
           fi
           if [ "$PRERELEASE" = "true" ]; then
@@ -318,3 +363,54 @@ jobs:
             exit 1
           fi
           echo "DRAFT-RELEASE-OK $TAG"
+
+  # Only qfs-nightly.yml, or somebody with write access, asks for this.
+  publish:
+    name: Publish
+    needs: [release-tag, draft-release]
+    if: ${{ !cancelled() && needs.draft-release.result == 'success' && inputs.publish && needs.release-tag.outputs.on-baseline == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Make the draft public
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "$latest" != "$TAG" ]; then
+            echo "::error::the latest public release is $latest, not $TAG"
+            exit 1
+          fi
+          echo "PUBLISHED $TAG"
+
+  report:
+    name: Report a failure
+    needs: [runner-preflight, release-tag, changes, linux-x86_64, unit-tests-linux-x86_64, windows-x64, draft-release, publish]
+    if: ${{ always() && inputs.publish && github.repository == 'dvystrcil/OrcaSlicer' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts/ci_issue.py
+          sparse-checkout-cone-mode: false
+      # If no job failed but nothing was published, the tag was not on the branch qfs: a failure too.
+      - name: Open or close the issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || contains(needs.*.result, 'cancelled') && 'cancelled' || needs.publish.result == 'success' && 'success' || 'failure' }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 scripts/ci_issue.py --title "QFS nightly: the release failed" --result "$RESULT" \
+            --body "$TAG: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

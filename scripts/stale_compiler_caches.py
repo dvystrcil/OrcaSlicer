@@ -30,7 +30,7 @@ def stale(caches, base):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", required=True, help="full ref, e.g. refs/heads/baseline-2.5.4")
+    parser.add_argument("--base", required=True, help="full ref, e.g. refs/heads/qfs")
     base = parser.parse_args().base
     for cache_id in stale([json.loads(line) for line in sys.stdin if line.strip()], base):
         print(cache_id)
