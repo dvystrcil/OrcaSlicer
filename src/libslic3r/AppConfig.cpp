@@ -114,6 +114,12 @@ bool AppConfig::get_stealth_mode()
     return get_bool("stealth_mode");
 }
 
+bool AppConfig::sign_in_checks_bambu_privacy(const std::string &provider)
+{
+    // The policy is Bambu Lab's own: it does not cover another cloud server.
+    return provider == "bbl" && !get_stealth_mode();
+}
+
 bool AppConfig::get_hide_login_side_panel()
 {
     return get_bool("hide_login_side_panel");

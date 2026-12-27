@@ -123,6 +123,8 @@ public:
 	bool get_stealth_mode();
 	// The user's own setting, without the pre-wizard default.
 	bool get_stealth_mode_setting() { return get_bool("stealth_mode"); }
+	// Whether a sign-in to this cloud provider first asks Bambu Lab for its privacy policy version.
+	bool sign_in_checks_bambu_privacy(const std::string &provider);
 	// Session state, not persisted.
 	void set_cloud_logged_in(bool logged_in) { m_cloud_logged_in = logged_in; }
 	bool get_hide_login_side_panel();
