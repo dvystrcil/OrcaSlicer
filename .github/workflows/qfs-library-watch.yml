@@ -1,0 +1,59 @@
+name: QFS library watch
+
+# Every day: look up the libraries QFS builds in the public vulnerability database OSV, and keep one
+# issue per library that has known vulnerabilities (scripts/library_watch.py).
+on:
+  schedule:
+    - cron: '43 14 * * *'   # 6:43 AM PST, 7:43 AM PDT
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only print what it would do
+        type: boolean
+        default: false
+
+concurrency:
+  group: qfs-library-watch
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  watch:
+    name: Look for known vulnerabilities
+    if: github.repository == 'dvystrcil/OrcaSlicer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            /scripts/
+            /deps/
+            /CMakeLists.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Ask OSV
+        id: watch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086  # empty or one option
+          python3 scripts/library_watch.py $DRY_RUN | tee "$GITHUB_STEP_SUMMARY"
+          grep -q LIBRARY-WATCH-COMPLETE "$GITHUB_STEP_SUMMARY"
+      - name: Open or close the issue about this workflow
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.watch.outcome }}
+        run: |
+          python3 scripts/ci_issue.py --title "QFS library watch: the check failed" --result "$RESULT" \
+            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

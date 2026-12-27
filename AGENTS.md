@@ -43,6 +43,7 @@ ctest --test-dir ./tests/fff_print -C Release
 - **A tag pushed by hand** only makes a draft.
 - **The pull request title becomes a line in the release notes.** Write it for a user.
 - **A failed run** opens an issue "QFS nightly: ...", and the next good run closes it.
+- **Vulnerable libraries.** `.github/workflows/qfs-library-watch.yml` looks up the bundled libraries in the OSV database every day and keeps one issue per library. A new library in `deps/` has to be listed in `scripts/library_watch.py`; a test checks that.
 - **OrcaSlicer point releases** arrive as a pull request that merges the upstream tag. Merge it with **"Create a merge commit"**, never squash or rebase: otherwise git does not know that the upstream commits are in, and the next update conflicts with all of them. Every other pull request is squashed.
 
 ## Documentation
