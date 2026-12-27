@@ -40,6 +40,7 @@ This release is for **Linux x86_64** and **Windows x64**. There are no macOS or 
 - **A warning before an upload that does not fit.** QFS asks a Klipper printer (Moonraker) for its free space before it uploads. If the G-code file is larger, QFS shows both sizes and lets you cancel or upload anyway. A printer that does not report its free space gets the upload as before.
 - **Its own update check.** QFS looks for new QFS releases, not for new versions of stock OrcaSlicer. See [Update check](#update-check).
 - **No contact with Bambu Lab at the start unless you have a Bambu Lab printer.** Stock OrcaSlicer asks Bambu Lab's server for updates at each start, whatever printer you use, unless stealth mode is on. See [Bambu Lab update check](#bambu-lab-update-check).
+- **One network option per service.** Choose in Preferences → Online which services QFS may contact by itself. Each option says which server it uses and what QFS sends. See [Network access](#network-access).
 - **Its own name in the About window.** Help → About shows the QFS version, says that QFS is a modified version of OrcaSlicer, and links to the place to report QFS problems.
 - **A fix for a CLI crash.** The command line no longer crashes (segmentation fault) on a project whose presets leave out the filament diameter.
 
@@ -58,13 +59,31 @@ QFS keeps its **own configuration folder**, apart from stock OrcaSlicer, so you 
 - QFS keeps its own cloud sign-in. Signing in or out in QFS does not sign stock OrcaSlicer in or out.
 - `--datadir <folder>` still chooses any other folder.
 
+## Network access
+
+Preferences → Online → "Network access" has one option for each service that QFS contacts by itself:
+
+| Option | Server | What QFS sends | At first |
+|---|---|---|---|
+| **Stealth mode** | all of them | Nothing: it blocks every service below, whatever you select there, and logs you out of the cloud | Off |
+| **Check for QFS updates** | `api.github.com` | The program name and version | On |
+| **Update printer profiles** | `check-version.orcaslicer.com` | Printer vendor names, the versions of their profiles and the OrcaSlicer version | On |
+| **Sync my presets** | The cloud server you chose | Your own printer, filament and process presets | Off, until you say yes after you log in |
+| **Bambu Lab services** | `api.bambulab.com` or `api.bambulab.cn`, and `e.bambulab.com` | The versions of the configuration files and the network plug-in, the printer type and error codes | On only with a Bambu Lab printer |
+
+- **An option covers what QFS does by itself.** What you ask for still runs, such as Help → Check for Updates.
+- **While you are logged in**, QFS contacts your cloud server for your account, also with "Sync my presets" off. Log out to stop that.
+- **Plug-ins are not fully covered.** Python plug-ins and the Bambu network plug-in can make their own connections.
+- **After the update**, stealth mode and preset sync keep the values you had.
+- **"Update printer profiles" is the old setting "Update built-in presets automatically".** In earlier versions that setting did nothing. If you turned it off before, the automatic profile updates now stop. Turn it on to get them again.
+
 ## Update check
 
 At each start, and when you choose Help → Check for Updates, QFS asks GitHub (`api.github.com`) for the list of QFS releases.
 
 - **What it sends:** a normal web request that names the program and its OrcaSlicer version (`OrcaSlicer/@ORCA_VERSION@`). It sends no install ID and nothing about your computer. As with every web request, GitHub sees your IP address.
-- **Stealth mode** turns off the check at start. Help → Check for Updates still works.
-- **Printer profile updates are separate.** They still come from OrcaSlicer's server (`check-version.orcaslicer.com`), which receives printer vendor names, installed profile versions and the OrcaSlicer version. The automatic check is off in stealth mode, and when "Update built-in presets automatically" is off in Preferences → Online. In earlier versions that setting did nothing: if you turned it off before, the automatic profile updates now stop. Turn it on to get them again.
+- **Stealth mode, or turning off [Check for QFS updates](#network-access),** stops the check at start. Help → Check for Updates still works.
+- **Printer profile updates are separate.** They still come from OrcaSlicer's server (`check-version.orcaslicer.com`), which receives printer vendor names, installed profile versions and the OrcaSlicer version. The automatic check is off in stealth mode, and when [Update printer profiles](#network-access) is off.
 
 ## Bambu Lab update check
 
@@ -72,7 +91,7 @@ If you selected a Bambu Lab printer in the setup wizard, QFS asks Bambu Lab's se
 
 - **What it sends:** a normal web request with the version of the configuration files, and the program and its OrcaSlicer version (`OrcaSlicer/@ORCA_VERSION@`). It sends no device ID and no account details. As with every web request, Bambu Lab sees your IP address.
 - **With the Bambu network plugin installed**, QFS sends a second request with the plugin version, to find a newer plugin. The plugin is Bambu Lab's own program and can make its own connections.
-- **Stealth mode** turns off these checks.
+- **Stealth mode, or turning off [Bambu Lab services](#network-access),** stops these checks. If you turn the option on yourself, QFS makes them also without a Bambu Lab printer.
 
 ## Licence
 
