@@ -1396,15 +1396,21 @@ void PresetUpdater::sync(std::string http_url, std::string language, std::string
 	is_arm64 = GUI::wxGetApp().is_running_on_arm64();
 #endif
 	const bool use_legacy_plugin = GUI::wxGetApp().use_legacy_network_plugin();
-	p->thread = std::thread([this, http_url, language, plugin_version, is_arm64, use_legacy_plugin]() {
+	// QFS: these two checks ask Bambu Lab's server for files that only Bambu printers use.
+	const bool check_bambu_updates = GUI::wxGetApp().app_config->has_installed_printer("BBL");
+	if (!check_bambu_updates)
+		BOOST_LOG_TRIVIAL(info) << "[Orca Updater] no Bambu printer is installed, not contacting Bambu Lab for updates";
+	p->thread = std::thread([this, http_url, language, plugin_version, is_arm64, use_legacy_plugin, check_bambu_updates]() {
 		try {
 			this->p->sync_version();
 			if (p->cancel)
 				return;
 			// Vendor profile updates are triggered by check_vendor_update()
 			// after the startup printer preset has been restored.
-            this->p->sync_plugins(http_url, plugin_version, is_arm64, use_legacy_plugin);
-            this->p->sync_printer_config(http_url);
+            if (check_bambu_updates) {
+                this->p->sync_plugins(http_url, plugin_version, is_arm64, use_legacy_plugin);
+                this->p->sync_printer_config(http_url);
+            }
             if (p->cancel)
                 return;
             // Orca (PR #130): the filament library is always installed, so refresh it

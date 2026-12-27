@@ -39,6 +39,7 @@ This release is for **Linux x86_64** and **Windows x64**. There are no macOS or 
 - **Clearer upload errors for Klipper printers.** When Moonraker cannot save an uploaded file, QFS names the cause and what to do: the printer's storage is full or read-only, a folder is missing, the permissions are wrong, or the file name is too long. The server's own message stays below it.
 - **A warning before an upload that does not fit.** QFS asks a Klipper printer (Moonraker) for its free space before it uploads. If the G-code file is larger, QFS shows both sizes and lets you cancel or upload anyway. A printer that does not report its free space gets the upload as before.
 - **Its own update check.** QFS looks for new QFS releases, not for new versions of stock OrcaSlicer. See [Update check](#update-check).
+- **No contact with Bambu Lab at the start unless you have a Bambu Lab printer.** Stock OrcaSlicer asks Bambu Lab's server for updates at each start, whatever printer you use, unless stealth mode is on. See [Bambu Lab update check](#bambu-lab-update-check).
 - **Its own name in the About window.** Help → About shows the QFS version, says that QFS is a modified version of OrcaSlicer, and links to the place to report QFS problems.
 - **A fix for a CLI crash.** The command line no longer crashes (segmentation fault) on a project whose presets leave out the filament diameter.
 
@@ -64,6 +65,14 @@ At each start, and when you choose Help → Check for Updates, QFS asks GitHub (
 - **What it sends:** a normal web request that names the program and its OrcaSlicer version (`OrcaSlicer/@ORCA_VERSION@`). It sends no install ID and nothing about your computer. As with every web request, GitHub sees your IP address.
 - **Stealth mode** turns off the check at start. Help → Check for Updates still works.
 - **Printer profile updates are separate.** They still come from OrcaSlicer's server (`check-version.orcaslicer.com`), which receives printer vendor names, installed profile versions and the OrcaSlicer version. The automatic check is off in stealth mode.
+
+## Bambu Lab update check
+
+If you selected a Bambu Lab printer in the setup wizard, QFS asks Bambu Lab's server at each start for newer printer configuration files. The server is `api.bambulab.com`, or `api.bambulab.cn` if your region is China. Without a Bambu Lab printer, QFS does not make this check.
+
+- **What it sends:** a normal web request with the version of the configuration files, and the program and its OrcaSlicer version (`OrcaSlicer/@ORCA_VERSION@`). It sends no device ID and no account details. As with every web request, Bambu Lab sees your IP address.
+- **With the Bambu network plugin installed**, QFS sends a second request with the plugin version, to find a newer plugin. The plugin is Bambu Lab's own program and can make its own connections.
+- **Stealth mode** turns off these checks.
 
 ## Licence
 

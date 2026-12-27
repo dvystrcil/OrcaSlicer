@@ -347,3 +347,23 @@ TEST_CASE("The Stealth mode setting stays on after sign-in", "[AppConfig]") {
 
     CHECK(config.get_stealth_mode());
 }
+
+TEST_CASE("A vendor counts as installed only while one of its printers is selected", "[AppConfig]") {
+    AppConfig config;
+    CHECK_FALSE(config.has_installed_printer("BBL"));
+
+    config.set_variant("Elegoo", "Elegoo Neptune 4 Pro", "0.4", true);
+    CHECK_FALSE(config.has_installed_printer("BBL"));
+    CHECK(config.has_installed_printer("Elegoo"));
+
+    config.set_variant("BBL", "Bambu Lab A1", "0.4", true);
+    config.set_variant("BBL", "Bambu Lab X1 Carbon", "0.4", true);
+    CHECK(config.has_installed_printer("BBL"));
+
+    // Deselecting a printer keeps its vendor and model in the list, with no nozzle left.
+    config.set_variant("BBL", "Bambu Lab A1", "0.4", false);
+    CHECK(config.has_installed_printer("BBL"));
+    config.set_variant("BBL", "Bambu Lab X1 Carbon", "0.4", false);
+    REQUIRE(config.vendors().count("BBL") == 1);
+    CHECK_FALSE(config.has_installed_printer("BBL"));
+}
