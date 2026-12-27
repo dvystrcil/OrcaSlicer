@@ -134,7 +134,9 @@ bool is_filament_extruder_override_key(const std::string &opt_key)
            opt_key == "filament_ironing_flow" ||
            opt_key == "filament_ironing_spacing" ||
            opt_key == "filament_ironing_inset" ||
-           opt_key == "filament_ironing_speed";
+           opt_key == "filament_ironing_speed" ||
+           opt_key == "filament_outer_wall_max_speed" ||
+           opt_key == "filament_outer_wall_max_acceleration";
 }
 
 size_t get_extruder_index(const GCodeConfig& config, unsigned int filament_id)
@@ -884,6 +886,34 @@ std::set<NozzleVolumeType> get_extruder_supported_nozzle_volume_types(const Dyna
             supported_types.insert(volume_type);
     }
     return supported_types;
+}
+
+std::vector<int> get_printer_filament_variant_columns(const std::vector<std::string> &filament_variants,
+                                                      const DynamicPrintConfig &printer_config,
+                                                      const std::vector<int> &nozzle_volume_types)
+{
+    const auto *extruder_types = printer_config.option<ConfigOptionEnumsGeneric>("extruder_type");
+    std::set<int> columns;
+    bool          missing = false;
+    for (int extruder = 0; extruder_types && extruder < int(extruder_types->values.size()); ++extruder) {
+        std::set<NozzleVolumeType> volume_types = get_extruder_supported_nozzle_volume_types(printer_config, extruder);
+        if (extruder < int(nozzle_volume_types.size()) && nozzle_volume_types[extruder] != nvtHybrid)
+            volume_types.insert(NozzleVolumeType(nozzle_volume_types[extruder]));
+        for (NozzleVolumeType volume_type : volume_types) {
+            const std::string variant = get_extruder_variant_string(ExtruderType(extruder_types->values[extruder]), volume_type);
+            const auto        it      = std::find(filament_variants.begin(), filament_variants.end(), variant);
+            if (it == filament_variants.end())
+                missing = true;
+            else
+                columns.insert(int(it - filament_variants.begin()));
+        }
+    }
+    if (columns.empty())
+        for (int column = 0; column < int(filament_variants.size()); ++column)
+            columns.insert(column);
+    else if (missing)
+        columns.insert(0);
+    return {columns.begin(), columns.end()};
 }
 
 std::string get_nozzle_volume_type_string(NozzleVolumeType nozzle_volume_type)
@@ -4266,6 +4296,29 @@ void PrintConfigDef::init_fff_params()
     def->tooltip = L("Filament-specific override for ironing speed. This allows you to customize the print speed "
                      "of ironing lines for each filament type.");
     def->sidetext = L("mm/s");	// millimeters per second, CIS languages need translation
+    def->min = 1;
+    def->mode = comAdvanced;
+    def->nullable = true;
+    def->set_default_value(new ConfigOptionFloatsNullable{ ConfigOptionFloatsNullable::nil_value() });
+
+    def = this->add("filament_outer_wall_max_speed", coFloats);
+    def->label = L("Max outer wall speed");
+    def->category = L("Speed");
+    def->tooltip = L("Filament-specific upper limit for the outer wall speed. The outer wall prints at the lower of this "
+                     "value and the process speed, so it can only slow the outer wall down. It also limits small perimeters "
+                     "and overhang speeds on the outer wall. The cooling slowdown can still lower it further.");
+    def->sidetext = L("mm/s");	// millimeters per second, CIS languages need translation
+    def->min = 1;
+    def->mode = comAdvanced;
+    def->nullable = true;
+    def->set_default_value(new ConfigOptionFloatsNullable{ ConfigOptionFloatsNullable::nil_value() });
+
+    def = this->add("filament_outer_wall_max_acceleration", coFloats);
+    def->label = L("Max outer wall acceleration");
+    def->category = L("Speed");
+    def->tooltip = L("Filament-specific upper limit for the outer wall acceleration. The outer wall uses the lower of this "
+                     "value and the process acceleration, so it can only lower the acceleration.");
+    def->sidetext = L(u8"mm/s²");	// millimeters per second per second, CIS languages need translation
     def->min = 1;
     def->mode = comAdvanced;
     def->nullable = true;
@@ -10236,6 +10289,8 @@ std::set<std::string> filament_options_with_variant = {
     "filament_ironing_spacing",
     "filament_ironing_inset",
     "filament_ironing_speed",
+    "filament_outer_wall_max_speed",
+    "filament_outer_wall_max_acceleration",
     // Orca: pressure advance
     "enable_pressure_advance",
     "pressure_advance",

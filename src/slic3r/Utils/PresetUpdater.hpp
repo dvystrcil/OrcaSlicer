@@ -31,8 +31,9 @@ public:
 	// Stops the background threads and waits for them. To be called while the app they read from still exists.
 	void stop();
 
-	// If either version check or config updating is enabled, get the appropriate data in the background and cache it.
-	void sync(std::string http_url, std::string language, std::string plugin_version, PresetBundle *preset_bundle);
+	// The update checks at startup: get the data in the background and cache it. Each check runs only if its
+	// network service is allowed.
+	void sync(std::string http_url, std::string plugin_version);
 
 	// If version check is enabled, check if chaced online slic3r version is newer, notify if so.
 	void slic3r_update_notify();

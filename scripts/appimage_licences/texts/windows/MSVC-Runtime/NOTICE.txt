@@ -1,0 +1,7 @@
+Microsoft Visual C++ runtime
+
+concrt140.dll, msvcp140*.dll and vcruntime140*.dll, in the program folder and in
+python/, are unmodified files of Microsoft Visual Studio. Copyright Microsoft
+Corporation. They are Distributable Code under the Microsoft Visual Studio
+License Terms (https://visualstudio.microsoft.com/license-terms/) and are not
+covered by the licence of Quality-First Slicer.

@@ -1,0 +1,56 @@
+name: Compiler cache cleanup
+
+# Deletes compiler caches that no build needs any more (scripts/stale_compiler_caches.py). Each is
+# about 1 GB and the repository gets 10 GB, so without this the old ones push out the useful ones.
+#
+# build_orca.yml has a step for this, but the token of our builds is read-only, so it fails with
+# HTTP 403. Deleting needs actions: write, and a build runs the code of a pull request. This
+# workflow runs the code of the default branch only, whichever branch the build was for.
+on:
+  workflow_run:
+    workflows:
+      - Linux baseline build
+      - Windows x64 build
+      - QFS release (draft)
+    types: [completed]
+
+concurrency:
+  group: compiler-cache-cleanup
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Delete old compiler caches
+    # A pull request saves none.
+    if: github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts/stale_compiler_caches.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Delete old compiler caches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/caches"
+          gh api --paginate "$api?per_page=100" --jq '.actions_caches[] | {id, key, ref}' > "$RUNNER_TEMP/caches.jsonl"
+          python3 scripts/stale_compiler_caches.py --base refs/heads/qfs \
+            < "$RUNNER_TEMP/caches.jsonl" > "$RUNNER_TEMP/stale.txt"
+          failed=0
+          while read -r id; do
+            grep "\"id\":$id," "$RUNNER_TEMP/caches.jsonl"
+            gh api --method DELETE "$api/$id" || failed=1
+          done < "$RUNNER_TEMP/stale.txt"
+          echo "$(wc -l < "$RUNNER_TEMP/stale.txt") old compiler caches found"
+          exit "$failed"

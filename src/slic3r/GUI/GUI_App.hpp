@@ -395,11 +395,6 @@ public:
     void            CleanUp() override;
     bool            initialized() const { return m_initialized; }
     inline bool     is_enable_multi_machine() { return this->app_config&& this->app_config->get("enable_multi_machine") == "true"; }
-#ifdef SLIC3R_CAD
-    inline bool     is_enable_cad_feature() { return this->app_config && this->app_config->get_bool("enable_cad_feature"); }
-    inline bool     is_auto_close_sketch_loops() { return !this->app_config
-        || this->app_config->get_bool("auto_close_sketch_loops"); }
-#endif
 
     std::map<std::string, bool> test_url_state;
 
@@ -489,6 +484,9 @@ public:
     // Switches to the Home tab and opens the OrcaCloud pane beside the homepage on `next`, a
     // same-site OrcaCloud path (empty = the page's default). Work is deferred internally.
     void            open_orca_cloud(const std::string& next = std::string());
+    // True when a cloud server is chosen. If none is, tells the user and offers the Login dialog,
+    // where they can choose one. Call it before opening any page of the cloud server.
+    bool            ensure_cloud_server();
     static unsigned get_colour_approx_luma(const wxColour& colour);
     static bool     dark_mode();
     const wxColour  get_label_default_clr_system();

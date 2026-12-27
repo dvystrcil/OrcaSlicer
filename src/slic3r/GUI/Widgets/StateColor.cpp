@@ -3,6 +3,8 @@
 #include <cmath>
 #include <wx/colour.h>
 #include <map>
+#include <string>
+#include <vector>
 #include <tuple>
 #include <wx/string.h>
 
@@ -208,9 +210,31 @@ std::map<wxColour, wxColour> revert(std::map<wxColour, wxColour> const & map)
     return map2;
 }
 
-wxColour StateColor::lightModeColorFor(wxColour const &color)
+// Reverse of gDarkColors, rebuilt whenever ApplyDarkColorOverrides() changes the table.
+static std::map<wxColour, wxColour> &light_colors()
 {
     static std::map<wxColour, wxColour> gLightColors = revert(gDarkColors);
+    return gLightColors;
+}
+
+std::vector<std::string> StateColor::ApplyDarkColorOverrides(std::map<std::string, std::string> const &overrides)
+{
+    std::vector<std::string> unknown;
+    for (auto const &o : overrides) {
+        auto iter = gDarkColors.find(wxColour(o.first.c_str()));
+        if (iter == gDarkColors.end()) {
+            unknown.push_back("theme.json: skipped \"" + o.first + "\": not a colour of the dark-mode table");
+            continue;
+        }
+        iter->second = wxColour(o.second.c_str());
+    }
+    light_colors() = revert(gDarkColors);
+    return unknown;
+}
+
+wxColour StateColor::lightModeColorFor(wxColour const &color)
+{
+    auto &gLightColors = light_colors();
     auto iter = gLightColors.find(color);
     if (iter != gLightColors.end()) return iter->second;
     return color;

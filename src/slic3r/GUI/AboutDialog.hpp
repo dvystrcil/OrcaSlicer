@@ -67,9 +67,7 @@ private:
 
 class AboutDialog : public DPIDialog
 {
-    ScalableBitmap  m_logo_bitmap;
     wxHtmlWindow*   m_html;
-    wxStaticBitmap* m_logo;
     int             m_copy_rights_btn_id { wxID_ANY };
 public:
     AboutDialog();

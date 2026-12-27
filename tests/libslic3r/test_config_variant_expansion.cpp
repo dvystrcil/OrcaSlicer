@@ -774,6 +774,50 @@ TEST_CASE("A process without the extruder's variant resolves to -1 exactly and t
                                config.option<ConfigOptionInts>("print_extruder_id")->values) == 0);
 }
 
+// The filament tab offers only the variants the printer can use (dvystrcil/OrcaSlicer#55).
+TEST_CASE("A filament's variant columns are limited to those the printer can use", "[Config][FilamentVariantColumns]")
+{
+    const std::vector<std::string> six = {"Direct Drive Standard", "Direct Drive High Flow", "Direct Drive Extra High Flow",
+                                          "Bowden Standard",       "Bowden High Flow",       "Bowden Extra High Flow"};
+    auto columns = [](const std::vector<std::string> &filament, std::vector<int> drives, std::vector<std::string> supported,
+                      std::vector<int> selected) {
+        DynamicPrintConfig printer;
+        printer.option<ConfigOptionEnumsGeneric>("extruder_type", true)->values      = drives;
+        printer.option<ConfigOptionStrings>("extruder_variant_list", true)->values = supported;
+        return get_printer_filament_variant_columns(filament, printer, selected);
+    };
+    using Columns = std::vector<int>;
+
+    SECTION("a printer with one variant leaves one column") {
+        CHECK(columns(six, {etDirectDrive}, {"Direct Drive Standard"}, {nvtStandard}) == Columns{0});
+    }
+    SECTION("the column keeps its position when it is not the first") {
+        CHECK(columns(six, {etBowden}, {"Bowden Standard"}, {nvtStandard}) == Columns{3});
+        CHECK(columns(six, {etDirectDrive}, {"Direct Drive High Flow"}, {nvtHighFlow}) == Columns{1});
+    }
+    SECTION("every supported flow type is kept, not only the selected one") {
+        CHECK(columns(six, {etDirectDrive}, {"Direct Drive Standard,Direct Drive High Flow"}, {nvtHighFlow}) == Columns{0, 1});
+    }
+    SECTION("extruders with different drives add up") {
+        CHECK(columns(six, {etDirectDrive, etBowden}, {"Direct Drive Standard", "Bowden Standard"}, {nvtStandard, nvtStandard}) == Columns{0, 3});
+        CHECK(columns(six, {etDirectDrive, etDirectDrive}, {"Direct Drive Standard", "Direct Drive Standard"}, {nvtStandard, nvtStandard}) == Columns{0});
+    }
+    SECTION("a Bowden printer whose list names only direct drive keeps the column it is sliced with") {
+        CHECK(columns(six, {etBowden}, {"Direct Drive Standard"}, {nvtStandard}) == Columns{3});
+    }
+    SECTION("a hybrid selection uses the listed flow types") {
+        CHECK(columns(six, {etDirectDrive}, {"Direct Drive Standard,Direct Drive High Flow"}, {nvtHybrid}) == Columns{0, 1});
+    }
+    SECTION("a variant the filament lacks adds the first column, which slicing falls back to") {
+        const std::vector<std::string> filament = {"Direct Drive High Flow", "Direct Drive Standard", "Bowden High Flow"};
+        CHECK(columns(filament, {etDirectDrive, etBowden}, {"Direct Drive Standard", "Bowden Standard"}, {nvtStandard, nvtStandard}) == Columns{0, 1});
+    }
+    SECTION("without any match every column stays") {
+        CHECK(columns({"Direct Drive Standard", "Direct Drive High Flow"}, {etBowden}, {"Bowden Standard"}, {nvtStandard}) == Columns{0, 1});
+        CHECK(columns({}, {etDirectDrive}, {"Direct Drive Standard"}, {nvtStandard}).empty());
+    }
+}
+
 // stride scales the returned slot so callers can address stride-2 options (machine_max_*, a
 // Normal/Silent pair per column) by their pair's base slot. The printer Tab's extruder sync
 // relies on this to copy the right slots on the Motion ability page.

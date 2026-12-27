@@ -17,7 +17,7 @@ namespace Slic3r {
 struct MissingPlugin
 {
     PluginCapabilityRef ref;  // parsed "name;uuid;capability"
-    std::string recovery_url; // OrcaCloud search URL (local plugins only)
+    std::string recovery_url; // cloud server search URL (local plugins only); empty when no server is chosen
     std::string opt;
     Preset::Type opt_type;
     PluginCapabilityType type{PluginCapabilityType::Unknown};
@@ -67,7 +67,7 @@ void resolve_missing_plugins(const std::vector<std::string>& refs,
 // notification (or reclassifying the ref as broken if the plugin does not provide the capability).
 void resolve_inactive_plugins(const std::vector<std::string>& refs);
 
-// Opens the OrcaCloud plugin hub (a search when there is exactly one ref, the hub otherwise).
+// Opens the plugin hub of the cloud server, or asks the user to choose a server (a search when there is exactly one ref, the hub otherwise).
 void open_missing_plugins_on_cloud(const std::vector<std::string>& local_refs);
 
 std::string create_full_ref(const PluginCapabilityRef& ref);

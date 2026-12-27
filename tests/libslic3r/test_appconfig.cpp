@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/NetworkServices.hpp"
 #include "libslic3r/Thread.hpp"
 #include "../slic3rutils/plugin_test_utils.hpp"
 #include "test_utils.hpp"
@@ -346,4 +347,119 @@ TEST_CASE("The Stealth mode setting stays on after sign-in", "[AppConfig]") {
     config.set_cloud_logged_in(true);
 
     CHECK(config.get_stealth_mode());
+}
+
+TEST_CASE("Only a sign-in to Bambu Lab's cloud checks its privacy policy", "[AppConfig]") {
+    AppConfig config;
+    config.set("firstguide", "finish", "true");
+    CHECK(config.sign_in_checks_bambu_privacy("bbl"));
+    CHECK_FALSE(config.sign_in_checks_bambu_privacy("orca"));
+
+    config.set_bool("stealth_mode", true);
+    CHECK_FALSE(config.sign_in_checks_bambu_privacy("bbl"));
+}
+
+TEST_CASE("A vendor counts as installed only while one of its printers is selected", "[AppConfig]") {
+    AppConfig config;
+    CHECK_FALSE(config.has_installed_printer("BBL"));
+
+    config.set_variant("Elegoo", "Elegoo Neptune 4 Pro", "0.4", true);
+    CHECK_FALSE(config.has_installed_printer("BBL"));
+    CHECK(config.has_installed_printer("Elegoo"));
+
+    config.set_variant("BBL", "Bambu Lab A1", "0.4", true);
+    config.set_variant("BBL", "Bambu Lab X1 Carbon", "0.4", true);
+    CHECK(config.has_installed_printer("BBL"));
+
+    // Deselecting a printer keeps its vendor and model in the list, with no nozzle left.
+    config.set_variant("BBL", "Bambu Lab A1", "0.4", false);
+    CHECK(config.has_installed_printer("BBL"));
+    config.set_variant("BBL", "Bambu Lab X1 Carbon", "0.4", false);
+    REQUIRE(config.vendors().count("BBL") == 1);
+    CHECK_FALSE(config.has_installed_printer("BBL"));
+}
+
+namespace {
+
+constexpr NetworkService ALL_SERVICES[] = {NetworkService::QfsUpdates, NetworkService::PrinterProfiles, NetworkService::PresetSync,
+                                           NetworkService::BambuLab};
+
+// The setup wizard is finished, so stealth mode is only what the user set.
+AppConfig config_after_wizard()
+{
+    AppConfig config;
+    config.set("firstguide", "finish", "true");
+    return config;
+}
+
+} // namespace
+
+TEST_CASE("Turning off one network service leaves the others allowed", "[AppConfig][NetworkService]") {
+    AppConfig config = config_after_wizard();
+    for (NetworkService service : ALL_SERVICES)
+        config.set_bool(network_service_key(service), true);
+
+    const NetworkService off = GENERATE(from_range(std::begin(ALL_SERVICES), std::end(ALL_SERVICES)));
+    config.set_bool(network_service_key(off), false);
+
+    for (NetworkService service : ALL_SERVICES) {
+        CAPTURE(network_service_key(service));
+        CHECK(network_service_allowed(config, service) == (service != off));
+    }
+}
+
+TEST_CASE("Stealth mode blocks every network service and keeps its option", "[AppConfig][NetworkService]") {
+    AppConfig config = config_after_wizard();
+    const NetworkService service = GENERATE(from_range(std::begin(ALL_SERVICES), std::end(ALL_SERVICES)));
+    config.set_bool(network_service_key(service), true);
+    REQUIRE(network_service_allowed(config, service));
+
+    SECTION("set by the user") { config.set_bool("stealth_mode", true); }
+    SECTION("until the setup wizard is finished") { config.set("firstguide", "finish", "false"); }
+
+    CHECK_FALSE(network_service_allowed(config, service));
+    CHECK(network_service_setting(config, service));
+}
+
+TEST_CASE("Bambu Lab services follow the installed printers until the user chooses", "[AppConfig][NetworkService]") {
+    AppConfig config = config_after_wizard();
+    CHECK_FALSE(network_service_allowed(config, NetworkService::BambuLab));
+
+    config.set_variant("BBL", "Bambu Lab A1", "0.4", true);
+    CHECK(network_service_allowed(config, NetworkService::BambuLab));
+
+    config.set_bool(network_service_key(NetworkService::BambuLab), false);
+    CHECK_FALSE(network_service_allowed(config, NetworkService::BambuLab));
+
+    config.set_variant("BBL", "Bambu Lab A1", "0.4", false);
+    config.set_bool(network_service_key(NetworkService::BambuLab), true);
+    CHECK(network_service_allowed(config, NetworkService::BambuLab));
+}
+
+TEST_CASE("Settings from before the network options keep their meaning", "[AppConfig][NetworkService]") {
+    ScopedDataDir data_dir("before-network-options");
+    const std::string path = AppConfig::config_path(data_dir.dir.string(), AppConfig::EAppMode::Editor);
+    const bool on = GENERATE(true, false);
+    const std::string value = on ? "true" : "false";
+
+    SECTION("stealth mode stays the master switch") {
+        std::ofstream(path, std::ios::binary) << R"({"app":{"stealth_mode":")" << value
+            << R"(","sync_user_preset":"true","sync_system_preset":"true"},"firstguide":{"finish":"true"},)"
+            << R"("models":[{"vendor":"BBL","model":"Bambu Lab A1","nozzle_diameter":"0.4"}]})";
+        AppConfig config;
+        REQUIRE(config.load().empty());
+        for (NetworkService service : ALL_SERVICES) {
+            CAPTURE(network_service_key(service));
+            CHECK(network_service_allowed(config, service) == !on);
+        }
+    }
+    SECTION("the two sync settings keep their value") {
+        std::ofstream(path, std::ios::binary) << R"({"app":{"stealth_mode":"false","sync_user_preset":")" << value
+            << R"(","sync_system_preset":")" << value << R"("},"firstguide":{"finish":"true"}})";
+        AppConfig config;
+        REQUIRE(config.load().empty());
+        CHECK(network_service_allowed(config, NetworkService::PresetSync) == on);
+        CHECK(network_service_allowed(config, NetworkService::PrinterProfiles) == on);
+        CHECK(network_service_allowed(config, NetworkService::QfsUpdates));
+    }
 }

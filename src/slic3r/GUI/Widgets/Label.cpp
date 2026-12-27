@@ -2,6 +2,7 @@
 #include "Label.hpp"
 #include "StaticBox.hpp"
 #include <wx/font.h>
+#include <wx/fontenum.h>
 #include <string>
 #include <wx/dlimpexp.h>
 #include <wx/dc.h>
@@ -40,6 +41,13 @@ wxFont Label::sysFont(int size, bool bold)
     if (wxLocale::GetSystemLanguage() == wxLANGUAGE_KOREAN) {
         face = "NanumGothic";
     }
+
+    // The font also has a Chinese family name. In a Chinese locale Pango lists only that one,
+    // and SetFaceName() below rejects a name that is not listed.
+    const wxString chinese_face = wxString::FromUTF8(HARMONYOS_SANS_CHINESE_NAME);
+    if (face == "HarmonyOS Sans SC" && !wxFontEnumerator::IsValidFacename(face) &&
+        wxFontEnumerator::IsValidFacename(chinese_face))
+        face = chinese_face;
 
     wxFont font{size, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL, false, face};
     font.SetFaceName(face);

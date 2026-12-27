@@ -2,9 +2,18 @@
 
 #include "libslic3r/Config.hpp"
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <boost/algorithm/string/predicate.hpp>
 #include "slic3r/GUI/Gizmos/GLGizmoBase.hpp"
+#include <charconv>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <optional>
 #include <boost/filesystem/path.hpp>
 #include <utility>
 #include <memory>
@@ -38,6 +47,7 @@
 #include "ESP3D.hpp"
 #include "CrealityPrint.hpp"
 #include "../GUI/PrintHostDialogs.hpp"
+#include "../GUI/format.hpp"
 #include "../GUI/MainFrame.hpp"
 #include "slic3r/plugin/PluginManager.hpp"
 #include "Obico.hpp"
@@ -183,6 +193,60 @@ std::string moonraker_error_reason(const std::string &body)
     return msg + " (" + tb.substr(begin, end + 1 - begin) + ")";
 }
 
+// The number in a Python exception line such as "OSError: [Errno 28] No space left on device", 0 for any other line.
+// Only the text right after the exception type counts, because file names later in the line can contain anything.
+int os_error_number(std::string_view line)
+{
+    constexpr std::string_view marker = ": [Errno ";
+    const auto pos = line.find(marker);
+    if (pos == std::string_view::npos || pos == 0 || line.substr(0, pos).find_first_of(" \t'\"") != std::string_view::npos)
+        return 0;
+    const char *first = line.data() + pos + marker.size();
+    const char *last  = line.data() + line.size();
+    int number = 0;
+    const auto [end, ec] = std::from_chars(first, last, number);
+    return ec == std::errc() && end != last && *end == ']' ? number : 0;
+}
+
+// Moonraker answers every failure to store an upload with the same "Unable to save file", so only the OS error in the
+// traceback tells them apart. Returns what went wrong and what to do about it, or empty when that is not certain.
+wxString moonraker_save_failure_cause(const std::string &body, const std::string &reason)
+{
+    if (!boost::algorithm::ends_with(reason, "(Unable to save file)"))
+        return {};
+
+    // The last OS error is the one that stopped the save. An earlier one, usually 18 (cross-device link), only made
+    // Python copy the file instead of renaming it.
+    const auto root = nlohmann::json::parse(body);
+    std::istringstream traceback(root["error"]["traceback"].get<std::string>());
+    std::string line, cause;
+    int number = 0;
+    while (std::getline(traceback, line))
+        if (const int n = os_error_number(line); n != 0) {
+            number = n;
+            cause  = line;
+        }
+
+    // The numbers are Linux errno values, whatever system this runs on.
+    switch (number) {
+    case 28: // ENOSPC
+        return _L("The printer's storage is full. Delete old G-code files from the printer and try again.");
+    case 13: // EACCES
+        return _L("The printer's software is not allowed to write to its G-code folder. Check the owner and permissions of that folder on the printer.");
+    case 30: // EROFS
+        return _L("The printer's storage is read-only. Check the printer's SD card or disk: it may be failing or mounted as read-only.");
+    case 2: // ENOENT
+        // Moonraker's own temporary file can be the missing one, which says nothing about the destination.
+        if (boost::algorithm::ends_with(cause, ".mru'"))
+            return {};
+        return _L("The folder for this file does not exist on the printer. Check that the printer's G-code storage is connected.");
+    case 36: // ENAMETOOLONG
+        return _L("The file name is too long for the printer. Use a shorter name and try again.");
+    default:
+        return {};
+    }
+}
+
 } // namespace
 
 int PrintHost::get_err_code_from_body(const std::string &body)
@@ -204,7 +268,9 @@ wxString PrintHost::format_error(const std::string &body, const std::string &err
     if (status != 0) {
         const std::string reason = moonraker_error_reason(body);
         auto wxbody = wxString::FromUTF8(reason.empty() ? body : reason);
-        return wxString::Format("HTTP %u: %s", status, wxbody);
+        const wxString server_error = wxString::Format("HTTP %u: %s", status, wxbody);
+        const wxString cause        = moonraker_save_failure_cause(body, reason);
+        return cause.empty() ? server_error : cause + "\n\n" + server_error;
     } else {
         if (error.find("curl:Timeout was reached") != std::string::npos) {
             return timed_out_message();
@@ -217,6 +283,94 @@ wxString PrintHost::format_error(const std::string &body, const std::string &err
             return wxString::FromUTF8(error.data());
         }
     }
+}
+
+std::optional<std::uint64_t> PrintHost::free_space_from_body(const std::string &body)
+{
+    const auto root   = nlohmann::json::parse(body, nullptr, false);
+    const auto result = root.find("result");
+    if (result == root.end() || !result->is_object())
+        return std::nullopt;
+    const auto usage = result->find("disk_usage");
+    if (usage == result->end() || !usage->is_object())
+        return std::nullopt;
+    const auto free = usage->find("free");
+    if (free == usage->end() || !free->is_number_unsigned())
+        return std::nullopt;
+    return free->get<std::uint64_t>();
+}
+
+std::optional<std::uint64_t> PrintHost::fetch_moonraker_free_space(Http &http)
+{
+    std::optional<std::uint64_t> bytes;
+    http.timeout_connect(5)
+        .timeout_max(10)
+        .on_error([](std::string body, std::string error, unsigned status) {
+            // Normal for a server that is not Moonraker, so it is not a warning.
+            BOOST_LOG_TRIVIAL(info) << "PrintHost: no free space reported: " << error << ", HTTP " << status;
+        })
+        .on_complete([&bytes](std::string body, unsigned) { bytes = free_space_from_body(body); })
+        .perform_sync();
+    return bytes;
+}
+
+wxString PrintHost::upload_too_large_message(std::uint64_t file_size, std::uint64_t free_space)
+{
+    if (file_size <= free_space)
+        return {};
+
+    // The needed size is rounded up and the free space down, so that they never read as equal.
+    const bool          in_mb = file_size >= 1000000;
+    const std::uint64_t tenth = in_mb ? 100000 : 100;
+    const auto text = [in_mb](std::uint64_t tenths) {
+        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + (in_mb ? " MB" : " KB");
+    };
+    // TRN %1% and %2% are sizes with their unit, for example "48.0 MB".
+    return GUI::format_wxstr(_L("This file needs %1%, but the printer has only %2% free. Delete old G-code files from the printer and try again."),
+                             text((file_size + tenth - 1) / tenth), text(free_space / tenth));
+}
+
+struct PrintHostFreeSpace::State
+{
+    std::mutex                                          mutex;
+    std::condition_variable                             answered;
+    std::map<std::string, std::optional<std::uint64_t>> answers;
+    bool                                                finished{false};
+};
+
+PrintHostFreeSpace::PrintHostFreeSpace(std::shared_ptr<const PrintHost> host, std::vector<std::string> storages)
+    : m_state(std::make_shared<State>())
+{
+    std::thread([state = m_state, host = std::move(host), storages = std::move(storages)]() {
+        for (const std::string &storage : storages) {
+            std::optional<std::uint64_t> bytes;
+            try {
+                if (host)
+                    bytes = host->get_free_space(storage);
+            } catch (const std::exception &ex) {
+                BOOST_LOG_TRIVIAL(warning) << "PrintHost: could not get the free space: " << ex.what();
+            }
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->answers[storage] = bytes;
+            }
+            state->answered.notify_all();
+        }
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->finished = true;
+        }
+        state->answered.notify_all();
+    }).detach();
+}
+
+std::optional<std::uint64_t> PrintHostFreeSpace::get(const std::string &storage, std::chrono::milliseconds wait) const
+{
+    std::unique_lock<std::mutex> lock(m_state->mutex);
+    const auto answered = [this, &storage] { return m_state->answers.count(storage) > 0 || m_state->finished; };
+    m_state->answered.wait_for(lock, wait, answered);
+    const auto it = m_state->answers.find(storage);
+    return it == m_state->answers.end() ? std::nullopt : it->second;
 }
 
 wxString PrintHost::timed_out_message()

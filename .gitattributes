@@ -11,5 +11,8 @@
 # label lookup fails, so keep these CRLF whatever the platform.
 *.bat text eol=crlf
 
+# git apply calls this patch corrupt when its empty lines end in CRLF.
+deps/GMP/*.patch text eol=lf
+
 # OCCT BRep fixtures, kept byte for byte as OCCT wrote them.
 *.brep -text

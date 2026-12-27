@@ -215,9 +215,16 @@ bool is_running_in_flatpak();
 // Wayland backend tries before X11.
 bool wayland_socket_available();
 #endif
+// Orca QFS: the folder name of the default data directory. QFS keeps its own folder, so it never
+// reads or changes the profiles of a stock OrcaSlicer on the same machine. SLIC3R_APP_KEY still
+// names the translation catalog and the OrcaSlicer.conf file inside the folder.
+#define QFS_DATA_DIR_NAME "QualityFirstSlicer"
+// The data directory a start without --datadir uses, in the per-user application data folder
+// `user_data_base` (%APPDATA%, ~/Library/Application Support or ~/.config): <base>/QFS_DATA_DIR_NAME.
+std::string qfs_data_dir_in(const std::string &user_data_base);
 #ifdef __linux__
 // The data directory a start without --datadir uses: a data_dir folder next to the executable
-// when one exists, otherwise xdg_config_dir(SLIC3R_APP_KEY). Does not throw.
+// when one exists, otherwise xdg_config_dir(QFS_DATA_DIR_NAME). Does not throw.
 std::string default_data_dir();
 #endif
 

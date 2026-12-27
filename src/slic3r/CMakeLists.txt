@@ -667,6 +667,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/Widgets/TempInput.hpp
     GUI/Widgets/TextInput.cpp
     GUI/Widgets/TextInput.hpp
+    GUI/Widgets/ThemeJson.cpp
+    GUI/Widgets/ThemeJson.hpp
     GUI/Widgets/WebViewHostDialog.cpp
     GUI/Widgets/WebViewHostDialog.hpp
     GUI/Widgets/WebView.cpp
@@ -782,8 +784,6 @@ set(SLIC3R_GUI_SOURCES
     Utils/HexFile.hpp
     Utils/Http.cpp
     Utils/Http.hpp
-    Utils/InstanceID.cpp
-    Utils/InstanceID.hpp
     Utils/json_diff.cpp
     Utils/json_diff.hpp
     Utils/minilzo_extension.cpp
@@ -797,6 +797,10 @@ set(SLIC3R_GUI_SOURCES
     Utils/ICloudServiceAgent.hpp
     Utils/IPrinterAgent.hpp
     Utils/ICameraSignalingChannel.hpp
+    Utils/CloudServerUrl.cpp
+    Utils/CloudServerUrl.hpp
+    Utils/QfsUpdateCheck.cpp
+    Utils/QfsUpdateCheck.hpp
     Utils/OrcaCloudServiceAgent.cpp
     Utils/OrcaCloudServiceAgent.hpp
     Utils/OrcaPrinterAgent.cpp
@@ -855,28 +859,6 @@ set(SLIC3R_GUI_SOURCES
     Utils/wxInspectorPlugins/Registration.hpp
 )
 
-# Design/CAD tab: parametric sketch UI, its gizmos, and the MCP control socket.
-# All of it sits behind SLIC3R_CAD and links the CAD kernel in libslic3r.
-if (SLIC3R_CAD)
-    list(APPEND SLIC3R_GUI_SOURCES
-        GUI/CAD/DesignPanel.cpp
-        GUI/CAD/DesignPanel.hpp
-        GUI/CAD/DesignRowList.cpp
-        GUI/CAD/DesignRowList.hpp
-        GUI/CAD/DesignTextDialog.cpp
-        GUI/CAD/DesignTextDialog.hpp
-        GUI/CAD/DesignCanvas.cpp
-        GUI/CAD/DesignCanvas.hpp
-        GUI/CAD/DesignSketchTool.cpp
-        GUI/CAD/DesignSketchTool.hpp
-        GUI/CAD/DesignOffer.hpp
-        GUI/CAD/DesignInteraction.hpp
-        GUI/CAD/SketchInlineEditor.cpp
-        GUI/CAD/SketchInlineEditor.hpp
-        GUI/CAD/McpControl.cpp
-        GUI/CAD/McpControl.hpp
-    )
-endif ()
 
 add_subdirectory(GUI/DeviceCore)
 add_subdirectory(GUI/DeviceTab)
@@ -908,18 +890,6 @@ if (APPLE)
         )
     FIND_LIBRARY(DISKARBITRATION_LIBRARY DiskArbitration)
 endif ()
-
-set(ORCA_UPDATER_SIG_KEY_B64 "${ORCA_UPDATER_SIG_KEY}")
-string(STRIP "${ORCA_UPDATER_SIG_KEY_B64}" ORCA_UPDATER_SIG_KEY_B64)
-string(REPLACE "\n" "" ORCA_UPDATER_SIG_KEY_B64 "${ORCA_UPDATER_SIG_KEY_B64}")
-string(REPLACE "\r" "" ORCA_UPDATER_SIG_KEY_B64 "${ORCA_UPDATER_SIG_KEY_B64}")
-string(REPLACE "\t" "" ORCA_UPDATER_SIG_KEY_B64 "${ORCA_UPDATER_SIG_KEY_B64}")
-string(REPLACE " "  "" ORCA_UPDATER_SIG_KEY_B64 "${ORCA_UPDATER_SIG_KEY_B64}")
-
-set(ORCA_UPDATER_SIG_KEY_AVAILABLE 0)
-if(ORCA_UPDATER_SIG_KEY_B64)
-    set(ORCA_UPDATER_SIG_KEY_AVAILABLE 1)
-endif()
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/GeneratedConfig.hpp.in
                ${CMAKE_CURRENT_BINARY_DIR}/GeneratedConfig.hpp
@@ -956,6 +926,7 @@ add_custom_target(git_commit_hash_header
     COMMAND ${CMAKE_COMMAND}
         "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
         "-DOUT_FILE=${_git_commit_hash_header}"
+        "-DORCA_VERSION=${SoftFever_VERSION}"
         -P "${CMAKE_CURRENT_LIST_DIR}/GitCommitHash.cmake"
     COMMENT "Resolving the git commit hash")
 add_dependencies(libslic3r_gui git_commit_hash_header)
@@ -1034,7 +1005,7 @@ if (APPLE)
     target_link_libraries(libslic3r_gui ${LIBAVFORMAT_LIBRARY} ${LIBAVCODEC_LIBRARY} ${LIBSWSCALE_LIBRARY} ${LIBAVUTIL_LIBRARY})
     target_include_directories(libslic3r_gui SYSTEM PRIVATE ${CMAKE_PREFIX_PATH}/include)
 elseif (WIN32)
-    # Prebuilt shared FFmpeg from the deps install. Windows has no pkg-config,
+    # Shared FFmpeg from the deps install. Windows has no pkg-config,
     # so resolve the import libraries out of the deps prefix directly; the DLLs
     # are copied next to the executable by the top level CMakeLists.
     find_library(LIBAVFORMAT_LIBRARY NAMES avformat PATHS ${CMAKE_PREFIX_PATH}/lib NO_DEFAULT_PATH)

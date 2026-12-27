@@ -1,6 +1,8 @@
 #ifndef slic3r_ElegooLink_hpp_
 #define slic3r_ElegooLink_hpp_
 
+#include <cstdint>
+#include <optional>
 #include <boost/optional/optional.hpp>
 #include <cstddef>
 #include <boost/filesystem/path.hpp>
@@ -31,6 +33,8 @@ public:
     wxString get_test_failed_msg(wxString& msg) const override;
     bool upload(PrintHostUpload upload_data, ProgressFn prorgess_fn, ErrorFn error_fn, InfoFn info_fn) const override;
     std::string get_sn() const override;
+    // Not a Moonraker server.
+    std::optional<std::uint64_t> get_free_space(const std::string &) const override { return std::nullopt; }
     bool has_auto_discovery() const override { return false; }
     bool can_test() const override { return true; }
     PrintHostPostUploadActions get_post_upload_actions() const override;

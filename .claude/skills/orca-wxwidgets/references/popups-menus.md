@@ -905,7 +905,7 @@ created with `wxBORDER_NONE | wxFRAME_NO_TASKBAR | wxFRAME_FLOAT_ON_PARENT | wxF
   `wxPopupWindow(top, wxBORDER_NONE)`, not a `wxFrame`.
   **Why:** A frame took the X input focus and swallowed every shortcut until the user clicked the canvas. A popup
   window does not take focus when shown. On macOS these overlays hide while the app is inactive (§5).
-  Cite: `CAD/DesignCanvas.cpp` (`m_hud`, `m_status_hud`).
+  Cite: `CAD/DesignCanvas.cpp` (upstream OrcaSlicer 2.5.0; deleted in this fork) (`m_hud`, `m_status_hud`).
 - **Rule:** Never `Raise()` a `wxPopupWindow`. To bring an overlay up, `Show()` it if it is hidden, then
   `Move()` it.
   **Why:** `Raise()` is documented for top-level windows only (`interface/wx/window.h:3028-3029`), and a popup

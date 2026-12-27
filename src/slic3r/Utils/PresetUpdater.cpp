@@ -16,6 +16,7 @@
 #include <map>
 #include <ios>
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/NetworkServices.hpp"
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/Config.hpp"
 #include <set>
@@ -1385,7 +1386,7 @@ void PresetUpdater::stop()
 
 //BBS: change directories by design
 //BBS: refine the preset updater logic
-void PresetUpdater::sync(std::string http_url, std::string language, std::string plugin_version, PresetBundle * /*preset_bundle*/)
+void PresetUpdater::sync(std::string http_url, std::string plugin_version)
 {
 	//p->set_download_prefs(GUI::wxGetApp().app_config);
 	if (!p->enabled_version_check && !p->enabled_config_update) { return; }
@@ -1396,24 +1397,30 @@ void PresetUpdater::sync(std::string http_url, std::string language, std::string
 	is_arm64 = GUI::wxGetApp().is_running_on_arm64();
 #endif
 	const bool use_legacy_plugin = GUI::wxGetApp().use_legacy_network_plugin();
-	p->thread = std::thread([this, http_url, language, plugin_version, is_arm64, use_legacy_plugin]() {
+	const bool check_bambu_updates   = network_service_allowed(*GUI::wxGetApp().app_config, NetworkService::BambuLab);
+	const bool check_profile_updates = network_service_allowed(*GUI::wxGetApp().app_config, NetworkService::PrinterProfiles);
+	if (!check_bambu_updates)
+		BOOST_LOG_TRIVIAL(info) << "[Orca Updater] Bambu Lab services are off, not contacting Bambu Lab for updates";
+	if (!check_profile_updates)
+		BOOST_LOG_TRIVIAL(info) << "[Orca Updater] printer profile updates are off";
+	if (!check_bambu_updates && !check_profile_updates) { return; }
+	p->thread = std::thread([this, http_url, plugin_version, is_arm64, use_legacy_plugin, check_bambu_updates, check_profile_updates]() {
 		try {
 			this->p->sync_version();
 			if (p->cancel)
 				return;
 			// Vendor profile updates are triggered by check_vendor_update()
 			// after the startup printer preset has been restored.
-            this->p->sync_plugins(http_url, plugin_version, is_arm64, use_legacy_plugin);
-            this->p->sync_printer_config(http_url);
+            if (check_bambu_updates) {
+                this->p->sync_plugins(http_url, plugin_version, is_arm64, use_legacy_plugin);
+                this->p->sync_printer_config(http_url);
+            }
             if (p->cancel)
                 return;
             // Orca (PR #130): the filament library is always installed, so refresh it
             // from the updater on every startup sync rather than deferring to check_vendor_update().
-            this->p->sync_vendor_config(PresetBundle::ORCA_FILAMENT_LIBRARY);
-			//if (p->cancel)
-			//	return;
-			//remove the tooltip currently
-			//this->p->sync_tooltip(http_url, language);
+            if (check_profile_updates)
+                this->p->sync_vendor_config(PresetBundle::ORCA_FILAMENT_LIBRARY);
 		} catch (const std::exception &e) {
 			BOOST_LOG_TRIVIAL(error) << "[Orca Updater] background sync failed: " << e.what();
 		} catch (...) {
@@ -1426,9 +1433,9 @@ void PresetUpdater::check_vendor_update(const std::string& vendor_id)
 {
     if (!p->enabled_config_update) return;
     if (vendor_id.empty()) return;
-    // Stealth mode can be switched off mid-session, so it is checked before the vendor is marked
-    // as checked: the next printer change after that still queries the server.
-    if (GUI::wxGetApp().app_config->get_stealth_mode()) return;
+    // The option and stealth mode can change mid-session, so they are checked before the vendor is
+    // marked as checked: the next printer change after that still queries the server.
+    if (!network_service_allowed(*GUI::wxGetApp().app_config, NetworkService::PrinterProfiles)) return;
 
     if (!p->checked_vendors.insert(vendor_id).second)
         return;

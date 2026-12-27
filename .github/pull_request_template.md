@@ -1,3 +1,9 @@
+<!--
+Quality-First Slicer fork: target qfs. Link the quality-first-slicer issue or decision this serves,
+and say how you checked it (commands and results). See
+https://github.com/dvystrcil/quality-first-slicer/blob/main/CONTRIBUTING.md
+-->
+
 # Description
 
 <!--

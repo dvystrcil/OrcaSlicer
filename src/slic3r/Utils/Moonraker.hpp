@@ -1,6 +1,8 @@
 #ifndef slic3r_Moonraker_hpp_
 #define slic3r_Moonraker_hpp_
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <wx/string.h>
 #include <wx/arrstr.h>
@@ -48,6 +50,7 @@ public:
     PrintHostPostUploadActions get_post_upload_actions() const override { return PrintHostPostUploadAction::StartPrint; }
     std::string get_host() const override { return m_host; }
     bool get_storage(wxArrayString &storage_path, wxArrayString &storage_name) const override;
+    std::optional<std::uint64_t> get_free_space(const std::string &storage) const override;
     const std::string& get_apikey() const { return m_apikey; }
     const std::string& get_cafile() const { return m_cafile; }
 

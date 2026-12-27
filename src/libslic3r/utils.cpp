@@ -428,6 +428,11 @@ bool wayland_socket_available()
 }
 #endif
 
+std::string qfs_data_dir_in(const std::string &user_data_base)
+{
+    return (boost::filesystem::path(user_data_base) / QFS_DATA_DIR_NAME).string();
+}
+
 #ifdef __linux__
 std::string default_data_dir()
 {
@@ -436,7 +441,7 @@ std::string default_data_dir()
     const boost::filesystem::path portable = boost::dll::program_location(ec).parent_path() / "data_dir";
     if (!ec && boost::filesystem::exists(portable, ec))
         return portable.string();
-    return xdg_config_dir(SLIC3R_APP_KEY);
+    return xdg_config_dir(QFS_DATA_DIR_NAME);
 }
 #endif
 

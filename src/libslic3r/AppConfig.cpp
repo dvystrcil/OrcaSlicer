@@ -58,7 +58,7 @@ using namespace nlohmann;
 
 namespace Slic3r {
 
-static const std::string VERSION_CHECK_URL = "https://check-version.orcaslicer.com/latest";
+static const std::string VERSION_CHECK_URL = "https://api.github.com/repos/dvystrcil/OrcaSlicer/releases?per_page=100";
 static const std::string PROFILE_UPDATE_URL = "https://check-version.orcaslicer.com/profile";
 
 constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
@@ -112,6 +112,12 @@ bool AppConfig::get_stealth_mode()
         return true;
     }
     return get_bool("stealth_mode");
+}
+
+bool AppConfig::sign_in_checks_bambu_privacy(const std::string &provider)
+{
+    // The policy is Bambu Lab's own: it does not cover another cloud server.
+    return provider == "bbl" && !get_stealth_mode();
 }
 
 bool AppConfig::get_hide_login_side_panel()
@@ -360,29 +366,6 @@ void AppConfig::set_defaults()
     if (get("zoom_to_mouse").empty())
         set_bool("zoom_to_mouse", false);
 
-#ifdef SLIC3R_CAD
-    // Experimental parametric Design tab. Off by default: the tab is not created at all
-    // until this is turned on, so nothing it builds reaches an unsuspecting user.
-    if (get("enable_cad_feature").empty())
-        set_bool("enable_cad_feature", false);
-
-    // Auto-weld sketch endpoints within kSketchJoinTol when building closed loops.
-    // Default ON: it is what the ~90% case wants; OFF makes the kernel demand an exact
-    // joint. The GUI pushes it into SketchEngine via set_sketch_auto_close().
-    if (get("auto_close_sketch_loops").empty())
-        set_bool("auto_close_sketch_loops", true);
-
-    // Design tab: draw a mate connector as a face rather than as the abstract disc + roll
-    // quadrant. Defaults ON — face orientation is hardwired perception, so the roll and the
-    // verse read without being learned, which no abstract glyph achieves. Turning it off
-    // restores the conventional CAD representation for users who expect it (x0kd).
-    if (get("design_connector_face_glyph").empty())
-        set_bool("design_connector_face_glyph", true);
-
-    // Design tab: draw the printer bed and its plate grid (the Feature tree's Bed row).
-    if (get("design_show_bed").empty())
-        set_bool("design_show_bed", true);
-#endif
 
 //#ifdef SUPPORT_SHOW_HINTS
     if (get("show_hints").empty())
@@ -1452,6 +1435,14 @@ void AppConfig::set_variant(const std::string &vendor, const std::string &model,
     }
     // If we got here, there was an update
     m_dirty = true;
+}
+
+bool AppConfig::has_installed_printer(const std::string &vendor) const
+{
+    const auto it = m_vendors.find(vendor);
+    if (it == m_vendors.end()) { return false; }
+    // A deselected model stays listed, with no variants.
+    return std::any_of(it->second.begin(), it->second.end(), [](const auto &model) { return !model.second.empty(); });
 }
 
 void AppConfig::set_vendors(const AppConfig &from)

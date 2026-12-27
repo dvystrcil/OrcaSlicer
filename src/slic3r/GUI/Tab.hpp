@@ -332,6 +332,8 @@ public:
     wxSizer *       m_variant_sizer   = nullptr;
     MultiSwitchButton *  m_extruder_switch = nullptr;
     MultiSwitchButton *  m_variant_combo   = nullptr;
+    // QFS: the filament variant column each m_variant_combo button edits; the printer's unused variants have no button.
+    std::vector<int>     m_variant_columns;
     ScalableButton *m_extruder_sync   = nullptr;
 	wxPanel *       m_extruder_sync_box  = nullptr;
     // Orca: whether m_extruder_switch switches nozzle variants (it then offers sync between them).
@@ -538,6 +540,8 @@ public:
 	int         get_current_active_extruder();
 
 	std::vector<wxString>  generate_extruder_options();
+    void        update_variant_columns();
+    int         selected_variant_column() const;
     NozzleVolumeType       get_actual_nozzle_volume_type(int extruder_id);
 
 protected:

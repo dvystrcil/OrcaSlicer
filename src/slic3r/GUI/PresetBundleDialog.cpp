@@ -433,7 +433,7 @@ void PresetBundleDialog::OpenBundleOnCloud(const std::string& id)
         return;
 
     auto orca_agent = std::dynamic_pointer_cast<OrcaCloudServiceAgent>(wxGetApp().getAgent()->get_cloud_agent());
-    if (!orca_agent)
+    if (!orca_agent || !wxGetApp().ensure_cloud_server())
         return;
 
     wxLaunchDefaultBrowser(wxString::FromUTF8(orca_agent->get_bundle_url(id)));

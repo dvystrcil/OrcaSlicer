@@ -1,10 +1,14 @@
 #ifndef slic3r_PrintHost_hpp_
 #define slic3r_PrintHost_hpp_
 
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
+#include <vector>
 #include <functional>
 #include <boost/filesystem/path.hpp>
 
@@ -87,6 +91,14 @@ public:
     // Returns false if not supported or fail.
     virtual bool get_storage(wxArrayString& /*storage_path*/, wxArrayString& /*storage_name*/) const { return false; }
 
+    // Free bytes on the storage an upload would go to (empty for the host's default), or nullopt when the host cannot
+    // tell. Waits for the network, so call it off the UI thread.
+    virtual std::optional<std::uint64_t> get_free_space(const std::string& /*storage*/) const { return std::nullopt; }
+    // Reads the free bytes from Moonraker's /server/files/directory reply, nullopt when it does not state them.
+    static std::optional<std::uint64_t> free_space_from_body(const std::string &body);
+    // The warning for a file that does not fit in the free space, empty when it fits.
+    static wxString upload_too_large_message(std::uint64_t file_size, std::uint64_t free_space);
+
     static PrintHost* get_print_host(DynamicPrintConfig *config);
     static std::string get_print_host_webui(DynamicPrintConfig *config);
     // Reads the "err" field of a JSON reply, 0 when absent. Returns -1 when the body is not valid JSON.
@@ -101,6 +113,22 @@ public:
 protected:
     virtual wxString format_error(const std::string &body, const std::string &error, unsigned status) const;
     static wxString timed_out_message();
+    // Runs a prepared GET of Moonraker's /server/files/directory. Any other server's answer gives nullopt.
+    static std::optional<std::uint64_t> fetch_moonraker_free_space(Http &http);
+};
+
+// Asks a print host for the free space of its storages on a thread of its own, so that a slow or absent printer never
+// holds up the caller. The thread may outlive this object.
+class PrintHostFreeSpace
+{
+public:
+    PrintHostFreeSpace(std::shared_ptr<const PrintHost> host, std::vector<std::string> storages);
+    // The free bytes of a storage, or nullopt when the host cannot tell or has not answered within `wait`.
+    std::optional<std::uint64_t> get(const std::string &storage, std::chrono::milliseconds wait) const;
+
+private:
+    struct State;
+    std::shared_ptr<State> m_state;
 };
 
 

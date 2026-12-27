@@ -1495,7 +1495,7 @@ TEST_CASE("A real _winapi.CreateProcess audit event reports its command line as 
     py::gil_scoped_acquire gil;
     PythonSide python(harness);
 
-    // subprocess reaches this event on Windows. CPython 3.12.13 raised it with PySys_Audit's "uuu"
+    // subprocess reaches this event on Windows. CPython 3.12 raises it with PySys_Audit's "uuu"
     // format, reading the command-line object as a wide string, so audit hooks received garbage
     // instead of the text subprocess passed. The deps patch raises "uOu" (as upstream does,
     // python/cpython#159237) until the pinned release carries the fix.

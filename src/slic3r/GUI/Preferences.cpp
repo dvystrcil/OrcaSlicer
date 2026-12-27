@@ -1059,7 +1059,6 @@ wxBoxSizer *PreferencesDialog::create_item_checkbox(wxString title, wxString too
     checkbox->SetValue(app_config->get_bool(param));
     checkbox->SetToolTip(tip);
 
-    if (param == "sync_user_preset") { m_sync_user_preset_checkbox = checkbox; }
     if (param == SETTING_OPENGL_SKIP_IDENTICAL_FRAMES) { m_skip_identical_frames_checkbox = checkbox; }
 
     m_sizer->Add(checkbox, 0, wxALIGN_CENTER);
@@ -1078,22 +1077,13 @@ wxBoxSizer *PreferencesDialog::create_item_checkbox(wxString title, wxString too
         app_config->set_bool(param, checkbox->GetValue());
         app_config->save();
 
-        if (param == "sync_user_preset") {
-            bool sync = app_config->get("sync_user_preset") == "true" ? true : false;
-            if (sync) {
-                wxGetApp().start_sync_user_preset();
-            } else {
-                wxGetApp().stop_sync_user_preset();
-            }
-            BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << " sync_user_preset: " << (sync ? "true" : "false");
-        }
-        else if (param == SETTING_OPENGL_SCENE_CACHE) {
+        if (param == SETTING_OPENGL_SCENE_CACHE) {
             if (m_skip_identical_frames_checkbox) m_skip_identical_frames_checkbox->Enable(checkbox->GetValue());
         }
         else if (param == "stealth_mode") {
             bool enabled = app_config->get_stealth_mode();
             if (enabled) wxGetApp().on_stealth_mode_enter();
-            if (m_sync_user_preset_checkbox) m_sync_user_preset_checkbox->Enable(!enabled);
+            for (auto* service_checkbox : m_network_service_checkboxes) service_checkbox->Enable(!enabled);
             if (m_bambu_cloud_checkbox)      m_bambu_cloud_checkbox->Enable(!enabled);
         }
         else if (param == "hide_login_side_panel") {
@@ -1325,6 +1315,49 @@ wxBoxSizer *PreferencesDialog::create_item_bambu_cloud(wxString title, wxString 
 
     return m_sizer;
 };
+
+// Text under an option, for what the user must know before choosing: a tooltip is easy to miss.
+wxBoxSizer *PreferencesDialog::create_item_description(const wxString &text)
+{
+    auto *sizer = new wxBoxSizer(wxHORIZONTAL);
+    auto *label = new Label(m_parent, Label::Body_12, text);
+    label->SetForegroundColour(DESIGN_GRAY900_COLOR);
+    label->Wrap(FromDIP(DESIGN_DESCRIPTION_WIDTH));
+    sizer->AddSpacer(FromDIP(DESIGN_LEFT_MARGIN));
+    sizer->Add(label, 0, wxBOTTOM, FromDIP(8));
+    return sizer;
+}
+
+wxBoxSizer *PreferencesDialog::create_item_network_service(const wxString &title, const wxString &description, NetworkService service)
+{
+    auto checkbox = new ::CheckBox(m_parent);
+    checkbox->SetValue(network_service_setting(*app_config, service));
+    checkbox->SetToolTip(title);
+    checkbox->Enable(!app_config->get_stealth_mode());
+    m_network_service_checkboxes.push_back(checkbox);
+
+    checkbox->Bind(wxEVT_TOGGLEBUTTON, [this, checkbox, service](wxCommandEvent &e) {
+        const bool on = checkbox->GetValue();
+        app_config->set_bool(network_service_key(service), on);
+        app_config->save();
+        BOOST_LOG_TRIVIAL(info) << "network service " << network_service_key(service) << ": " << (on ? "on" : "off");
+        if (service == NetworkService::PresetSync) {
+            if (on)
+                wxGetApp().start_sync_user_preset();
+            else
+                wxGetApp().stop_sync_user_preset();
+        }
+        e.Skip();
+    });
+
+    auto *row = create_item_label(title, title);
+    row->Add(checkbox, 0, wxALIGN_CENTER);
+
+    auto *sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(row);
+    sizer->Add(create_item_description(description));
+    return sizer;
+}
 
 wxBoxSizer *PreferencesDialog::create_item_network_plugin_version(wxString title, wxString tooltip)
 {
@@ -1843,13 +1876,6 @@ void PreferencesDialog::create_items()
         SPEED_DIAL_RECENT_COUNT_MAX);
     g_sizer->Add(item_speed_dial_recents);
 
-#ifdef SLIC3R_CAD
-    auto item_cad_feature      = create_item_checkbox(_L("CAD feature (experimental)"),
-        _L("With this option enabled, the Design tab is shown, where models can be built and edited "
-           "parametrically. This feature is experimental and still under development."),
-        "enable_cad_feature", _L("(Requires restart)"));
-    g_sizer->Add(item_cad_feature);
-#endif
 
 #if 0
     g_sizer->Add(create_item_title(_L("Filament Grouping")), 1, wxEXPAND);
@@ -1934,27 +1960,6 @@ void PreferencesDialog::create_items()
     auto reverse_mouse_zoom    = create_item_checkbox(_L("Reverse mouse zoom"), _L("If enabled, reverses the direction of zoom with mouse wheel."), "reverse_mouse_wheel_zoom");
     g_sizer->Add(reverse_mouse_zoom);
 
-#ifdef SLIC3R_CAD
-    // Design-tab only, so it stays out of the way while the CAD feature is switched off.
-    if (wxGetApp().is_enable_cad_feature()) {
-        auto item_connector_face_glyph = create_item_checkbox(_L("Draw mate connectors as a face"),
-            _L("In the Design tab, draw a mate connector as a small face instead of the conventional "
-               "disc with a roll quadrant. A face shows its orientation at a glance, without learning the disc convention. "
-               "Turn this off for the conventional CAD representation."), "design_connector_face_glyph");
-        g_sizer->Add(item_connector_face_glyph);
-
-        // Saved WITH each design (it decides which loops are closed, i.e. what solid a project
-        // rebuilds into), so it applies to designs started from now on; an open design keeps
-        // the rule it was made with.
-        auto item_auto_close_sketch_loops = create_item_checkbox(_L("Auto-close sketch loops"),
-            _L("Treat sketch endpoints within 0.001 mm as one joint and weld the loop shut. "
-               "Off: only exactly coincident endpoints join, so a loop with a tiny gap is "
-               "shown as open instead of being closed for you. Saved with each design; "
-               "applies to designs started after the change."),
-            "auto_close_sketch_loops");
-        g_sizer->Add(item_auto_close_sketch_loops);
-    }
-#endif
 
     std::vector<wxString> ButtonDragActions = {_L("None"), _L("Pan"), _L("Rotate")};
     auto item_left_mouse_drag  = create_item_combobox(_L("Left Mouse Drag"), _L("Set the action that dragging the left mouse button should perform."), "left_mouse_drag_action", ButtonDragActions);
@@ -2217,15 +2222,44 @@ void PreferencesDialog::create_items()
     g_sizer = f_sizers.back();
     g_sizer->AddGrowableCol(0, 1);
 
+    //// ONLINE > Network access
+    g_sizer->Add(create_item_title(_L("Network access")), 1, wxEXPAND);
+
+    auto item_stealth_mode     = create_item_checkbox(_L("Stealth mode"), _L("This disables all cloud features, including Orca Cloud profile syncing. Users who prefer to work entirely offline can enable this option.\n\nNote: When Stealth Mode is enabled, your user profiles will not be backed up to Orca Cloud."), "stealth_mode");
+    g_sizer->Add(item_stealth_mode);
+    g_sizer->Add(create_item_description(_L("Blocks all the services below, whatever you select there, and logs you out of the cloud.")));
+
+    g_sizer->Add(create_item_network_service(_L("Check for QFS updates"),
+        _L("At each start, asks GitHub (api.github.com) for the list of QFS releases. Sends the program name and version.\n"
+           "When this is off, QFS does not tell you about new versions. Help > Check for Updates still works."),
+        NetworkService::QfsUpdates));
+
+    g_sizer->Add(create_item_network_service(_L("Update printer profiles"),
+        _L("Asks the OrcaSlicer project's server (check-version.orcaslicer.com) for newer profiles, at each start and when you change the printer. "
+           "Sends the names of printer vendors, the versions of their profiles and the OrcaSlicer version.\n"
+           "When this is off, you get new profiles only with a new version of QFS, or when you ask for them in the setup wizard."),
+        NetworkService::PrinterProfiles));
+
+    g_sizer->Add(create_item_network_service(_L("Sync my presets"),
+        _L("Keeps your own printer, filament and process presets the same on the cloud server you log in to and on this computer. Sends those presets.\n"
+           "When this is off, presets are not synced automatically. While you are logged in, QFS still contacts the server at each start, to renew the login and to get your plug-in and printer lists."),
+        NetworkService::PresetSync));
+
+    g_sizer->Add(create_item_network_service(_L("Bambu Lab services"),
+        _L("Asks Bambu Lab (api.bambulab.com or api.bambulab.cn, and e.bambulab.com) for printer configuration files, network plug-in updates and "
+           "the texts of printer errors. Sends the versions you have, the printer type and the error codes. Only Bambu Lab printers need this.\n"
+           "When this is off, some printer errors show without an explanation."),
+        NetworkService::BambuLab));
+
+    g_sizer->Add(create_item_description(
+        _L("These options cannot fully control plug-ins: Python plug-ins and the Bambu network plug-in can make their own connections.")));
+
     //// ONLINE > Connection
     g_sizer->Add(create_item_title(_L("Connection")), 1, wxEXPAND);
 
     auto item_region           = create_item_region_combobox(_L("Login region"), "");
     g_sizer->Add(item_region);
  
-    auto item_stealth_mode     = create_item_checkbox(_L("Stealth mode"), _L("This disables all cloud features, including Orca Cloud profile syncing. Users who prefer to work entirely offline can enable this option.\n\nNote: When Stealth Mode is enabled, your user profiles will not be backed up to Orca Cloud."), "stealth_mode");
-    g_sizer->Add(item_stealth_mode);
-
     auto item_hide_login_side_panel = create_item_checkbox(_L("Hide login side panel"), _L("Hide the login side panel on the home page."), "hide_login_side_panel");
     g_sizer->Add(item_hide_login_side_panel);
 
@@ -2247,13 +2281,8 @@ void PreferencesDialog::create_items()
     auto item_stable_updates   = create_item_checkbox(_L("Check for stable updates only"), "", "check_stable_update_only");
     g_sizer->Add(item_stable_updates);
 
-    auto item_user_sync        = create_item_checkbox(_L("Auto sync user presets (Printer/Filament/Process)"), "", "sync_user_preset");
-    g_sizer->Add(item_user_sync);
-
-    if (app_config->get_stealth_mode()) {
-        if (m_bambu_cloud_checkbox)      m_bambu_cloud_checkbox->Enable(false);
-        if (m_sync_user_preset_checkbox) m_sync_user_preset_checkbox->Enable(false);
-    }
+    if (app_config->get_stealth_mode() && m_bambu_cloud_checkbox)
+        m_bambu_cloud_checkbox->Enable(false);
 
     auto item_filament_sync_mode = create_item_combobox(
         _L("Filament sync mode"),
@@ -2261,9 +2290,6 @@ void PreferencesDialog::create_items()
         "sync_ams_filament_mode",
         {_L("Filament & Color"), _L("Color only")});
     g_sizer->Add(item_filament_sync_mode);
-
-    auto item_system_sync      = create_item_checkbox(_L("Update built-in presets automatically."), "", "sync_system_preset");
-    g_sizer->Add(item_system_sync);
 
     auto item_token_storage    = create_item_checkbox(_L("Use encrypted file for token storage"),
                                                       _L("Store authentication tokens in an encrypted file instead of the system keychain. (Requires restart)"),

@@ -2,10 +2,10 @@
 include(ProcessorCount)
 ProcessorCount(NPROC)
 
-set(_python_version "3.12.13")
+set(_python_version "3.12.16")
 string(REGEX REPLACE "^([0-9]+\\.[0-9]+)\\..*" "\\1" _python_version_short "${_python_version}")
 set(_python_url "https://www.python.org/ftp/python/${_python_version}/Python-${_python_version}.tar.xz")
-set(_python_sha256 "c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684")
+set(_python_sha256 "b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c")
 
 
 if(WIN32)
@@ -181,7 +181,7 @@ if(WIN32)
             -DPYTHON_LAYOUT_ARCH=${_python_layout_arch}
             -P ${CMAKE_CURRENT_LIST_DIR}/stage_windows.cmake
     )
-    # CPython 3.12.13 raises the _winapi.CreateProcess audit event with PySys_Audit's "u" format
+    # CPython 3.12 (still so in 3.12.16) raises the _winapi.CreateProcess audit event with PySys_Audit's "u" format
     # for command_line although it is a Python object, so audit hooks received garbage instead of
     # the command line and the plugin audit prompt named the wrong executable. Apply upstream's
     # "uOu" fix (python/cpython#159237) until the pinned release carries it. The step tolerates

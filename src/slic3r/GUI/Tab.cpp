@@ -619,7 +619,7 @@ void Tab::create_preset_tab()
         m_variant_combo->SetFont(Label::Body_11);
         m_variant_combo->Bind(wxCUSTOMEVT_MULTISWITCH_SELECTION, [this](auto &evt) {
             evt.Skip();
-            switch_excluder(evt.GetInt());
+            switch_excluder(selected_variant_column());
             reload_config();
             update_changed_ui();
             toggle_options();
@@ -1323,6 +1323,8 @@ void Tab::check_extruder_options_status(int index, bool &sys_extruder, bool &mod
             nozzle_type,
             variant_keys.second
         );
+    } else if (m_variant_combo && index < int(m_variant_columns.size())) {
+        config_index = m_variant_columns[index];
     }
 
     for (auto page : pages_to_check) {
@@ -4484,6 +4486,17 @@ void TabFilament::set_custom_gcode(const t_config_option_key& opt_key, const std
     load_config(new_conf);
 }
 
+// The process key a filament override of a process value stands for: the key without "filament_",
+// except for the outer-wall caps, which cap a differently named process key.
+static std::string filament_override_process_key(const std::string &opt_key)
+{
+    if (opt_key == "filament_outer_wall_max_speed")
+        return "outer_wall_speed";
+    if (opt_key == "filament_outer_wall_max_acceleration")
+        return "outer_wall_acceleration";
+    return opt_key.substr(strlen("filament_"));
+}
+
 void TabFilament::add_filament_overrides_page()
 {
     //BBS
@@ -4558,13 +4571,12 @@ void TabFilament::add_filament_overrides_page()
                                      })
         append_retraction_option(toolchange_optgroup, opt_key, extruder_idx);
 
-    ConfigOptionsGroupShp ironing_optgroup = page->new_optgroup(L("Ironing"), L"param_ironing");
-    auto append_ironing_option = [this, ironing_optgroup](const std::string& opt_key, int opt_index)
+    auto append_process_override_option = [this](ConfigOptionsGroupShp optgroup, const std::string& opt_key, int opt_index)
     {
         Line line {"",""};
-        line = ironing_optgroup->create_single_option_line(ironing_optgroup->get_option(opt_key, opt_index));
+        line = optgroup->create_single_option_line(optgroup->get_option(opt_key, opt_index));
 
-        line.near_label_widget = [this, optgroup_wk = ConfigOptionsGroupWkp(ironing_optgroup), opt_key, opt_index](wxWindow* parent) {
+        line.near_label_widget = [this, optgroup_wk = ConfigOptionsGroupWkp(optgroup), opt_key, opt_index](wxWindow* parent) {
             auto check_box = new ::CheckBox(parent); // ORCA modernize checkboxes
             check_box->Bind(wxEVT_TOGGLEBUTTON, [this, optgroup_wk, opt_key, opt_index](wxCommandEvent& evt) {
                 const bool is_checked = evt.IsChecked();
@@ -4572,7 +4584,7 @@ void TabFilament::add_filament_overrides_page()
                     if (Field *field = optgroup_sh->get_fieldc(opt_key, opt_index); field != nullptr) {
                         field->toggle(is_checked);
 
-                        const std::string process_opt_key = opt_key.substr(strlen("filament_"));
+                        const std::string process_opt_key = filament_override_process_key(opt_key);
                         const auto process_config = m_preset_bundle->prints.get_edited_preset().config;
                         const ConfigOption *process_option = process_config.option(process_opt_key);
                         const auto *process_vector = dynamic_cast<const ConfigOptionVectorBase*>(process_option);
@@ -4635,15 +4647,20 @@ void TabFilament::add_filament_overrides_page()
             return check_box;
         };
 
-        ironing_optgroup->append_line(line);
+        optgroup->append_line(line);
     };
 
+    ConfigOptionsGroupShp ironing_optgroup = page->new_optgroup(L("Ironing"), L"param_ironing");
     for (const std::string opt_key : {  "filament_ironing_flow",
                                         "filament_ironing_spacing",
                                         "filament_ironing_inset",
                                         "filament_ironing_speed"
                                      })
-        append_ironing_option(opt_key, extruder_idx);
+        append_process_override_option(ironing_optgroup, opt_key, extruder_idx);
+
+    ConfigOptionsGroupShp outer_wall_optgroup = page->new_optgroup(L("Outer wall"), L"param_speed");
+    for (const std::string opt_key : { "filament_outer_wall_max_speed", "filament_outer_wall_max_acceleration" })
+        append_process_override_option(outer_wall_optgroup, opt_key, extruder_idx);
 }
 
 void TabFilament::update_filament_overrides_page(const DynamicPrintConfig* printers_config)
@@ -4688,7 +4705,7 @@ void TabFilament::update_filament_overrides_page(const DynamicPrintConfig* print
                                             // "filament_seam_gap"
                                         };
 
-    const int selection = m_variant_combo ? m_variant_combo->GetSelection() : 0;
+    const int selection = selected_variant_column();
     auto opt = dynamic_cast<ConfigOptionVectorBase *>(m_config->option("filament_retraction_length"));
     const int extruder_idx = selection < 0 || selection >= static_cast<int>(opt->size()) ? 0 : selection;
 
@@ -4741,20 +4758,21 @@ void TabFilament::update_filament_overrides_page(const DynamicPrintConfig* print
         update_option_tooltip(field, m_option_state_registry.description(opt_key));
     }
 
-    // Handle ironing overrides
-    const auto og_ironing_it = std::find_if(page->m_optgroups.begin(), page->m_optgroups.end(), [](const ConfigOptionsGroupShp og) { return og->title == "Ironing"; });
-    if (og_ironing_it != page->m_optgroups.end())
+    // Handle the overrides of process values (ironing, outer-wall caps)
+    const std::vector<std::pair<std::string, std::vector<std::string>>> process_override_groups = {
+        { "Ironing",    { "filament_ironing_flow", "filament_ironing_spacing", "filament_ironing_inset", "filament_ironing_speed" } },
+        { "Outer wall", { "filament_outer_wall_max_speed", "filament_outer_wall_max_acceleration" } },
+    };
+    for (const auto &group : process_override_groups)
     {
-        ConfigOptionsGroupShp ironing_optgroup = *og_ironing_it;
+        const std::string              &group_title    = group.first;
+        const std::vector<std::string> &group_opt_keys = group.second;
+        const auto og_it = std::find_if(page->m_optgroups.begin(), page->m_optgroups.end(), [&group_title](const ConfigOptionsGroupShp og) { return og->title == group_title; });
+        if (og_it == page->m_optgroups.end())
+            continue;
+        ConfigOptionsGroupShp process_optgroup = *og_it;
 
-        std::vector<std::string> ironing_opt_keys = {
-            "filament_ironing_flow",
-            "filament_ironing_spacing",
-            "filament_ironing_inset",
-            "filament_ironing_speed"
-        };
-
-        for (const std::string& opt_key : ironing_opt_keys)
+        for (const std::string& opt_key : group_opt_keys)
         {
             if (m_overrides_options.find(opt_key) == m_overrides_options.end())
                 continue;
@@ -4763,14 +4781,14 @@ void TabFilament::update_filament_overrides_page(const DynamicPrintConfig* print
             m_overrides_options[opt_key]->Enable(true);
             m_overrides_options[opt_key]->SetValue(is_checked);
 
-            Field* field = ironing_optgroup->get_fieldc(opt_key, 0);
+            Field* field = process_optgroup->get_fieldc(opt_key, 0);
             if (field == nullptr) continue;
 
             if (!is_checked) {
-                // Get the default value from the process config (ironing_* without filament_ prefix)
-                const std::string process_opt_key = opt_key.substr(strlen("filament_"));
+                // Show the process value the override replaces or caps
+                const std::string process_opt_key = filament_override_process_key(opt_key);
                 const auto process_config = m_preset_bundle->prints.get_edited_preset().config;
-                const boost::any process_config_value = ironing_optgroup->get_config_value(process_config, process_opt_key, 0);
+                const boost::any process_config_value = process_optgroup->get_config_value(process_config, process_opt_key, 0);
                 field->update_na_value(process_config_value);
                 field->set_value(process_config_value, false);
             }
@@ -5192,7 +5210,7 @@ void TabFilament::update_description_lines()
 
 unsigned int TabFilament::selected_variant_index() const
 {
-    return m_variant_combo ? std::max(0, m_variant_combo->GetSelection()) : 0;
+    return selected_variant_column();
 }
 
 void TabFilament::toggle_options()
@@ -9031,15 +9049,19 @@ void Tab::update_extruder_variants(int extruder_id, bool reload)
         if (extruder_id >= 0)
             return;
 
-        const int selection = m_variant_combo->GetSelection();
-        auto      options   = generate_extruder_options();
+        const int column  = selected_variant_column();
+        update_variant_columns();
+        auto      options = generate_extruder_options();
         m_variant_combo->SetOptions(options);
         int item_n = options.empty() ? 0 : options.size();
         int h_pad  = item_n > 6 ? 6 : (item_n > 4 ? 8 : (item_n > 2 ? 20 : 36));
         m_variant_combo->SetButtonPadding(wxSize(h_pad, 3));
 
-        if (!options.empty())
-            m_variant_combo->SetSelection(selection < 0 || selection >= (int) options.size() ? 0 : selection);
+        // Keep editing the same variant when the printer still has it.
+        if (!options.empty()) {
+            const auto it = std::find(m_variant_columns.begin(), m_variant_columns.end(), column);
+            m_variant_combo->SetSelection(it == m_variant_columns.end() ? 0 : int(it - m_variant_columns.begin()));
+        }
 
         m_variant_combo->Enable(options.size() > 1);
     }
@@ -9087,6 +9109,21 @@ static wxString extruder_display_name(PresetBundle &bundle, int extruder, ToolHe
                                                               ToolHeadComponent::Nozzle, name_case, short_name));
 }
 
+void Tab::update_variant_columns()
+{
+    const auto *variants       = m_config->option<ConfigOptionStrings>("filament_extruder_variant");
+    const auto *nozzle_volumes = m_preset_bundle->project_config.option<ConfigOptionEnumsGeneric>("nozzle_volume_type");
+    m_variant_columns = get_printer_filament_variant_columns(variants ? variants->values : std::vector<std::string>(),
+                                                             m_preset_bundle->printers.get_edited_preset().config,
+                                                             nozzle_volumes ? nozzle_volumes->values : std::vector<int>());
+}
+
+int Tab::selected_variant_column() const
+{
+    const int selection = m_variant_combo ? std::max(0, m_variant_combo->GetSelection()) : 0;
+    return selection < int(m_variant_columns.size()) ? m_variant_columns[selection] : 0;
+}
+
 std::vector<wxString> Tab::generate_extruder_options()
 {
     std::vector<wxString> options;
@@ -9095,7 +9132,12 @@ std::vector<wxString> Tab::generate_extruder_options()
         if (!variants)
             return options;
 
-        for (auto &v : variants->values) {
+        if (m_variant_columns.empty())
+            update_variant_columns();
+        for (int column : m_variant_columns) {
+            if (column >= int(variants->values.size()))
+                continue;
+            const std::string &v = variants->values[column];
             std::string drive, nozzle;
 
             static std::vector<std::string> known_nozzle_types;
@@ -9329,9 +9371,7 @@ void Tab::switch_excluder(int extruder_id, bool reload)
                 return;
         }
     } else if (m_variant_combo) {
-        int current_variant = m_variant_combo->GetSelection();
-        if (current_variant < 0)
-            current_variant = 0;
+        const int current_variant = selected_variant_column();
         if (extruder_id == -1)
             extruder_id = current_variant;
         else if (extruder_id != current_variant)
@@ -9410,7 +9450,7 @@ void Tab::switch_excluder(int extruder_id, bool reload)
 void Tab::sync_excluder()
 {
     // Orca: copies the modified values of the switch's selection to the extruders that can take them, or, on the
-    // filament tab, to the filament's other nozzle variants. Each option keeps its values at its own position in every
+    // filament tab, to the filament's other nozzle variants the printer has. Each option keeps its values at its own position in every
     // column: the variant column of the active nozzle, the extruder for per-extruder options of the printer's Extruder
     // page, the variant for a filament.
     const bool extruder_page = is_printer_extruder_page(m_active_page);
@@ -9418,7 +9458,7 @@ void Tab::sync_excluder()
     const int          stride    = m_active_page->title().StartsWith("Motion ability") ? 2 : 1;
     const Preset::Type base_type = m_type >= Preset::TYPE_COUNT ? Preset::TYPE_PRINT : m_type;
     const auto        *extruders = m_preset_bundle->printers.get_edited_preset().config.option<ConfigOptionEnumsGeneric>("extruder_type");
-    const int          source    = m_variant_combo ? std::max(0, m_variant_combo->GetSelection()) : get_current_active_extruder();
+    const int          source    = m_variant_combo ? selected_variant_column() : get_current_active_extruder();
     const NozzleVolumeType active_nozzle = m_variant_combo ? NozzleVolumeType::nvtStandard : get_actual_nozzle_volume_type(source);
     const std::vector<int> targets       = m_variant_combo ? std::vector<int>() : get_extruder_sync_targets(source);
     auto position = [&](const std::string &key, int column) -> int {
@@ -9437,9 +9477,7 @@ void Tab::sync_excluder()
     // Extruders, or a filament's nozzle variants, in order.
     std::vector<int> columns;
     if (m_variant_combo) {
-        const auto *variants = m_config->option<ConfigOptionStrings>("filament_extruder_variant");
-        for (int variant = 0; variants != nullptr && variant < int(variants->size()); ++variant)
-            columns.push_back(variant);
+        columns = m_variant_columns;
     } else if (extruder_page) {
         for (int extruder = 0; extruder < m_preset_bundle->get_printer_extruder_count(); ++extruder)
             columns.push_back(extruder);
@@ -9510,7 +9548,8 @@ void Tab::sync_excluder()
     // Orca: the columns are named by this tab's switch tags.
     const std::vector<wxString> tags = generate_extruder_options();
     auto tag_name = [&](int column) {
-        const size_t tag = m_variant_combo ? size_t(column) : size_t(calculate_selection_index_for_extruder(column, active_nozzle));
+        const size_t tag = m_variant_combo ? size_t(std::find(m_variant_columns.begin(), m_variant_columns.end(), column) - m_variant_columns.begin()) :
+                                             size_t(calculate_selection_index_for_extruder(column, active_nozzle));
         return tag < tags.size() ? tags[tag] : wxString::Format("T%d", column + 1);
     };
     // A Bambu dual-nozzle printer's message names its nozzles within a sentence; the others use the tags.

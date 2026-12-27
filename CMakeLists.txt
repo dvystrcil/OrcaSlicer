@@ -110,7 +110,6 @@ endif()
 
 option(SLIC3R_STATIC            "Compile OrcaSlicer with static libraries (Boost, TBB)" ${SLIC3R_STATIC_INITIAL})
 option(SLIC3R_GUI               "Compile OrcaSlicer with GUI components (OpenGL, wxWidgets)" 1)
-option(SLIC3R_CAD               "Compile OrcaSlicer with the parametric Design/CAD tab (needs OCCT ModelingAlgorithms)" 1)
 option(SLIC3R_FHS               "Assume OrcaSlicer is to be installed in a FHS directory structure" 0)
 option(SLIC3R_PROFILE           "Compile OrcaSlicer with an invasive Shiny profiler" 0)
 option(SLIC3R_PCH               "Use precompiled headers" 1)
@@ -351,9 +350,6 @@ if (SLIC3R_GUI)
     add_definitions(-DSLIC3R_GUI)
 endif ()
 
-if (SLIC3R_CAD)
-    add_definitions(-DSLIC3R_CAD)
-endif ()
 
 if(SLIC3R_DESKTOP_INTEGRATION)
     add_definitions(-DSLIC3R_DESKTOP_INTEGRATION)
@@ -898,9 +894,9 @@ endif()
 
 # Linux links the system libexpat when it is the pinned version; every other case
 # builds that version in the deps project, so all platforms link the same parser.
-# Requiring 2.10.0 rather than the 2.4.0 security floor keeps distro packages that
+# Requiring 2.11.0 rather than the 2.4.0 security floor keeps distro packages that
 # are missing later fixes from slipping in.
-find_package(EXPAT 2.10.0 REQUIRED)
+find_package(EXPAT 2.11.0 REQUIRED)
 
 find_package(PNG REQUIRED)
 
@@ -965,7 +961,7 @@ endforeach()
 find_package(NLopt 1.4 REQUIRED)
 
 # Use bundled Python from deps instead of system Python
-set(_bundled_python_version "3.12.13")
+set(_bundled_python_version "3.12.16")
 set(_bundled_python_abi "312")
 string(REGEX REPLACE "^([0-9]+\\.[0-9]+)\\..*$" "\\1" _bundled_python_version_short "${_bundled_python_version}")
 set(_bundled_python_root "${CMAKE_PREFIX_PATH}/libpython")
@@ -1099,8 +1095,16 @@ function(orcaslicer_copy_dlls target config postfix output_dlls)
         message ("set out_dir to CMAKE_CURRENT_BINARY_DIR: ${_out_dir}")
     endif ()
 
-    file(COPY ${TOP_LEVEL_PROJECT_DIR}/deps/GMP/gmp/lib/win-${_arch}/libgmp-10.dll
-            ${TOP_LEVEL_PROJECT_DIR}/deps/MPFR/mpfr/lib/win-${_arch}/libmpfr-4.dll
+    # Built from source on x64, prebuilt in the repo elsewhere (deps/GMP, deps/MPFR).
+    if (_arch STREQUAL "x64")
+        set(_mpfr_name libmpfr-6.dll)
+        set(_gmp_mpfr_dlls ${CMAKE_PREFIX_PATH}/bin/libgmp-10.dll ${CMAKE_PREFIX_PATH}/bin/${_mpfr_name})
+    else ()
+        set(_mpfr_name libmpfr-4.dll)
+        set(_gmp_mpfr_dlls ${TOP_LEVEL_PROJECT_DIR}/deps/GMP/gmp/lib/win-${_arch}/libgmp-10.dll
+            ${TOP_LEVEL_PROJECT_DIR}/deps/MPFR/mpfr/lib/win-${_arch}/${_mpfr_name})
+    endif ()
+    file(COPY ${_gmp_mpfr_dlls}
             ${TOP_LEVEL_PROJECT_DIR}/deps/WebView2/lib/win-${_arch}/WebView2Loader.dll
         DESTINATION ${_out_dir})
 
@@ -1125,8 +1129,7 @@ function(orcaslicer_copy_dlls target config postfix output_dlls)
     if (_missing_occt)
         message(FATAL_ERROR
             "OCCT DLLs missing from ${_occt_bin}/: ${_missing_occt}\n"
-            "Rebuild the dependencies (build_release_vs2022.bat deps) with the same "
-            "SLIC3R_CAD setting as this project.")
+            "Rebuild the dependencies (build_release_vs2022.bat deps).")
     endif ()
     file(COPY ${_occt_dlls}
             ${CMAKE_PREFIX_PATH}/bin/avformat-61.dll
@@ -1138,7 +1141,7 @@ function(orcaslicer_copy_dlls target config postfix output_dlls)
 
     set(_dll_list
         ${_out_dir}/libgmp-10.dll
-        ${_out_dir}/libmpfr-4.dll
+        ${_out_dir}/${_mpfr_name}
         ${_out_dir}/WebView2Loader.dll
 
         ${_out_dir}/avformat-61.dll
