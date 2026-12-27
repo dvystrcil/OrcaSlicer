@@ -8,6 +8,7 @@
 #include "Http.hpp"
 #include <nlohmann/json.hpp>
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/NetworkServices.hpp"
 
 #include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/directory.hpp>
@@ -40,7 +41,7 @@ static bool should_disable_hms()
 {
     Slic3r::AppConfig* config = Slic3r::GUI::wxGetApp().app_config;
     if (!config) return true;
-    return !config->network_service_allowed(Slic3r::NetworkService::BambuLab) || !config->get_bool("installed_networking");
+    return !Slic3r::network_service_allowed(*config, Slic3r::NetworkService::BambuLab) || !config->get_bool("installed_networking");
 }
 
 namespace Slic3r {

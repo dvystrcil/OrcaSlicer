@@ -99,15 +99,6 @@ struct BBLocalMachine
     bool operator!=(const BBLocalMachine& other) const { return !operator==(other); }
 };
 
-// The services QFS contacts by itself. Each has its own option in Preferences.
-enum class NetworkService
-{
-    QfsUpdates,      // api.github.com: the list of QFS releases
-    PrinterProfiles, // check-version.orcaslicer.com: printer profile updates
-    PresetSync,      // the cloud server the user chose
-    BambuLab,        // Bambu Lab: printer configuration and plugin updates, HMS error texts
-};
-
 class AppConfig
 {
 public:
@@ -279,14 +270,6 @@ public:
 	const VendorMap&    vendors() const { return m_vendors; }
 	// Whether at least one printer of this vendor is selected in the setup wizard.
 	bool                has_installed_printer(const std::string &vendor) const;
-
-	// The settings key of a service's option.
-	static const char*  network_service_key(NetworkService service);
-	// The option as Preferences shows it, whatever stealth mode says.
-	bool                network_service_setting(NetworkService service) const;
-	// Whether QFS may contact this service without being asked: its option is on, and stealth mode is off.
-	// Does not apply to what the user asks for, such as Help > Check for Updates.
-	bool                network_service_allowed(NetworkService service);
 
 	// Orca printer settings
     typedef std::map<std::string, std::map<std::string, std::string>> MachineSettingMap;

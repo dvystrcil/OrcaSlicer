@@ -16,6 +16,7 @@
 #include <map>
 #include <ios>
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/NetworkServices.hpp"
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/Config.hpp"
 #include <set>
@@ -1396,8 +1397,8 @@ void PresetUpdater::sync(std::string http_url, std::string plugin_version)
 	is_arm64 = GUI::wxGetApp().is_running_on_arm64();
 #endif
 	const bool use_legacy_plugin = GUI::wxGetApp().use_legacy_network_plugin();
-	const bool check_bambu_updates   = GUI::wxGetApp().app_config->network_service_allowed(NetworkService::BambuLab);
-	const bool check_profile_updates = GUI::wxGetApp().app_config->network_service_allowed(NetworkService::PrinterProfiles);
+	const bool check_bambu_updates   = network_service_allowed(*GUI::wxGetApp().app_config, NetworkService::BambuLab);
+	const bool check_profile_updates = network_service_allowed(*GUI::wxGetApp().app_config, NetworkService::PrinterProfiles);
 	if (!check_bambu_updates)
 		BOOST_LOG_TRIVIAL(info) << "[Orca Updater] Bambu Lab services are off, not contacting Bambu Lab for updates";
 	if (!check_profile_updates)
@@ -1434,7 +1435,7 @@ void PresetUpdater::check_vendor_update(const std::string& vendor_id)
     if (vendor_id.empty()) return;
     // The option and stealth mode can change mid-session, so they are checked before the vendor is
     // marked as checked: the next printer change after that still queries the server.
-    if (!GUI::wxGetApp().app_config->network_service_allowed(NetworkService::PrinterProfiles)) return;
+    if (!network_service_allowed(*GUI::wxGetApp().app_config, NetworkService::PrinterProfiles)) return;
 
     if (!p->checked_vendors.insert(vendor_id).second)
         return;
