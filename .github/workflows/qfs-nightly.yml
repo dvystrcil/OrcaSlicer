@@ -1,0 +1,101 @@
+name: QFS nightly
+
+# Every night: if something that users download changed since the last public release, tag it
+# qfs-<orca version>-<n> and start qfs-release.yml, which builds it, runs its tests and publishes it.
+# No change means no release. scripts/qfs_nightly.py decides; changes to documentation, CI and tests
+# do not count.
+#
+# The release is started with workflow_dispatch, because GitHub starts no workflow for a tag that was
+# pushed with a workflow's own token.
+#
+# If a release failed, the next night tries the same tag again, or a new one if the branch moved on.
+# To stop the nightly releases: gh workflow disable qfs-nightly.yml
+on:
+  schedule:
+    - cron: '17 9 * * *'   # 1:17 AM PST, 2:17 AM PDT
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only say what would be released
+        type: boolean
+        default: false
+
+concurrency:
+  group: qfs-nightly
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  plan:
+    name: Release if something changed
+    if: github.repository == 'dvystrcil/OrcaSlicer' && github.ref == 'refs/heads/qfs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # create the tag
+      actions: write    # start qfs-release.yml
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            scripts
+            version.inc
+          sparse-checkout-cone-mode: false
+          persist-credentials: true   # git fetches version.inc of older commits when it needs them
+      - name: Decide
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # With write access the list holds drafts too.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | {tag_name, draft}' > "$RUNNER_TEMP/releases.jsonl"
+          python3 scripts/qfs_nightly.py plan --releases "$RUNNER_TEMP/releases.jsonl" > "$RUNNER_TEMP/plan.txt"
+          tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/plan.txt"
+          echo "NIGHTLY-PLAN-OK"
+      - name: Tag it and start the release
+        if: steps.plan.outputs.tag != '' && !inputs.dry-run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          CREATE: ${{ steps.plan.outputs.create }}
+        run: |
+          set -euo pipefail
+          if [ "$CREATE" = "true" ]; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              tag -a "$TAG" -m "QFS ${TAG#qfs-}"
+            git push origin "refs/tags/$TAG"
+          fi
+          gh workflow run qfs-release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f publish=true
+          echo "NIGHTLY-STARTED $TAG"
+
+  report:
+    name: Report a failure
+    needs: [plan]
+    if: ${{ always() && github.repository == 'dvystrcil/OrcaSlicer' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts/ci_issue.py
+          sparse-checkout-cone-mode: false
+      - name: Open or close the issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.plan.result }}
+        run: |
+          python3 scripts/ci_issue.py --title "QFS nightly: could not start a release" --result "$RESULT" \
+            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

@@ -1,6 +1,6 @@
 name: Linux baseline build
 
-# Linux x86_64 build of the 2.5.4 baseline on this fork's self-hosted runner,
+# Linux x86_64 build of the branch qfs on this fork's self-hosted runner,
 # reusing upstream's build_check_cache / build_deps / build_orca workflows.
 #
 # The self-hosted runner only ever runs code from THIS repository:
@@ -16,10 +16,10 @@ name: Linux baseline build
 on:
   push:
     branches:
-      - baseline-2.5.4
+      - qfs
   pull_request:
     branches:
-      - baseline-2.5.4
+      - qfs
   workflow_dispatch:
 
 # Serialize this expensive native C++ build across branch and PR runs. Waiting

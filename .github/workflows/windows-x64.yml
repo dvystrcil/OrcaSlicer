@@ -20,7 +20,7 @@ name: Windows x64 build
 on:
   push:
     branches:
-      - baseline-2.5.4
+      - qfs
     paths:
       - src/**
       - deps/**
@@ -44,14 +44,14 @@ on:
         default: false
   pull_request:
     branches:
-      - baseline-2.5.4
+      - qfs
     paths:
       - .github/workflows/windows-x64.yml
 
 # On the base branch the next merge waits, because a stopped build saves no cache.
 concurrency:
   group: windows-x64-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/baseline-2.5.4' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/qfs' }}
 
 permissions:
   contents: read
@@ -189,7 +189,7 @@ jobs:
       # 800 MB each they push the useful caches out of the repository's 10 GB. Also after a failed
       # build, so that the next try compiles only what changed.
       - name: Save the compiler cache
-        if: ${{ !cancelled() && github.ref == 'refs/heads/baseline-2.5.4' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/qfs' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ github.workspace }}/.ccache

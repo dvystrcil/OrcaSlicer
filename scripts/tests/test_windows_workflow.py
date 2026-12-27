@@ -70,7 +70,7 @@ class WindowsWorkflow(unittest.TestCase):
         steps = [s for s in re.split(r"(?m)^      - ", self.code)
                  if "actions/cache/save@" in s and "ccache-windows" in s]
         self.assertEqual(len(steps), 1)
-        self.assertRegex(steps[0], r"(?m)^        if: \$\{\{ !cancelled\(\) && github\.ref == 'refs/heads/baseline-2\.5\.4' \}\}$")
+        self.assertRegex(steps[0], r"(?m)^        if: \$\{\{ !cancelled\(\) && github\.ref == 'refs/heads/qfs' \}\}$")
 
     def test_a_merge_that_changes_the_build_refreshes_the_caches(self):
         # Only the base branch's copies reach other branches, so a stale one slows down every build:
@@ -78,7 +78,7 @@ class WindowsWorkflow(unittest.TestCase):
         triggers = self.code[self.code.index("\non:"):self.code.index("\nconcurrency:")]
         push = re.search(r"(?m)^  push:\n((?:    .*\n)+)", triggers)
         self.assertIsNotNone(push)
-        self.assertIn("    branches:\n      - baseline-2.5.4\n", push[1])
+        self.assertIn("    branches:\n      - qfs\n", push[1])
         for path in ("src/**", "deps/**", "deps_src/**", "tests/**", "cmake/**", "CMakeLists.txt",
                      "version.inc", "build_win.bat", ".github/workflows/windows-x64.yml"):
             self.assertIn(f"      - {path}\n", push[1])
@@ -86,7 +86,7 @@ class WindowsWorkflow(unittest.TestCase):
 
     def test_a_merge_does_not_stop_the_build_of_the_merge_before_it(self):
         # A stopped build saves nothing, and new dependencies take more than an hour.
-        self.assertRegex(self.code, r"(?m)^  cancel-in-progress: \$\{\{ github\.ref != 'refs/heads/baseline-2\.5\.4' \}\}$")
+        self.assertRegex(self.code, r"(?m)^  cancel-in-progress: \$\{\{ github\.ref != 'refs/heads/qfs' \}\}$")
 
     def test_actions_are_pinned_to_a_commit(self):
         uses = re.findall(r"uses:\s*(\S+)", self.code)
