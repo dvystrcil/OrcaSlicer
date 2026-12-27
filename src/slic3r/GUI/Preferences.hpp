@@ -23,6 +23,7 @@
 #include "Widgets/SpinInput.hpp"
 #include "Widgets/TabCtrl.hpp"
 #include "slic3r/Utils/bambu_networking.hpp"
+#include "libslic3r/NetworkServices.hpp"
 
 namespace Slic3r { namespace GUI {
 
@@ -35,6 +36,7 @@ namespace Slic3r { namespace GUI {
 #define DESIGN_LARGE_COMBOBOX_SIZE wxSize(FromDIP(120), -1)
 #define DESIGN_INPUT_SIZE wxSize(FromDIP(120), -1)
 #define DESIGN_LEFT_MARGIN 25
+#define DESIGN_DESCRIPTION_WIDTH 560
 
 // The tabs other dialogs open Preferences on.
 enum class PreferencesTab { General, Control, Graphics, Online };
@@ -82,7 +84,7 @@ public:
     ::CheckBox * m_developer_mode_ckeckbox   = {nullptr};
     ::CheckBox * m_internal_developer_mode_ckeckbox = {nullptr};
     ::CheckBox * m_dark_mode_ckeckbox        = {nullptr};
-    ::CheckBox * m_sync_user_preset_checkbox = {nullptr};
+    std::vector<::CheckBox *> m_network_service_checkboxes; // disabled while stealth mode is on
     ::CheckBox * m_bambu_cloud_checkbox      = {nullptr};
     ::CheckBox * m_skip_identical_frames_checkbox = {nullptr};
     ::TextInput *m_backup_interval_textinput = {nullptr};
@@ -116,6 +118,8 @@ public:
     wxBoxSizer *create_item_backup(wxString title, wxString tooltip);
     wxBoxSizer *create_item_auto_reslice(wxString title, wxString checkbox_tooltip, wxString delay_tooltip);
     wxBoxSizer *create_item_bambu_cloud(wxString title, wxString tooltip);
+    wxBoxSizer *create_item_description(const wxString &text);
+    wxBoxSizer *create_item_network_service(const wxString &title, const wxString &description, NetworkService service);
     wxBoxSizer *create_item_network_plugin_version(wxString title, wxString tooltip);
 #ifdef WIN32
     wxBoxSizer *create_item_link_association(wxString url_prefix, wxString website_name);
