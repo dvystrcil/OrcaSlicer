@@ -6637,8 +6637,8 @@ void GUI_App::on_check_privacy_update(wxCommandEvent& evt)
 
 void GUI_App::check_privacy_version(int online_login, const std::string& provider)
 {
-    if (app_config->get_stealth_mode()) {
-        request_user_handle(online_login);
+    if (!app_config->sign_in_checks_bambu_privacy(provider)) {
+        request_user_handle(online_login, provider);
         return;
     }
 

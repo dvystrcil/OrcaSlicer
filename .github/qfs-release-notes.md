@@ -74,6 +74,8 @@ If you selected a Bambu Lab printer in the setup wizard, QFS asks Bambu Lab's se
 - **With the Bambu network plugin installed**, QFS sends a second request with the plugin version, to find a newer plugin. The plugin is Bambu Lab's own program and can make its own connections.
 - **Stealth mode** turns off these checks.
 
+**Signing in to your own server or to OrcaCloud does not contact Bambu Lab.** Stock OrcaSlicer asks Bambu Lab's server for its privacy policy version at every sign-in, whatever cloud server you use. QFS asks only when you sign in to Bambu Lab's own cloud.
+
 ## Licence
 
 QFS is OrcaSlicer with changes, and is distributed under the same licence: [GNU AGPL v3](https://github.com/dvystrcil/OrcaSlicer/blob/@TAG@/LICENSE.txt). The source for this build is the tag `@TAG@` in [dvystrcil/OrcaSlicer](https://github.com/dvystrcil/OrcaSlicer/tree/@TAG@).
