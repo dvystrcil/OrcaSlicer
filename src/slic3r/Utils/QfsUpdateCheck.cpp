@@ -107,9 +107,9 @@ std::string QfsVersion::to_string() const
 // Built from the version, so the reply cannot send the user to another page.
 std::string QfsRelease::url() const { return std::string(RELEASES_PAGE) + "/tag/" + TAG_PREFIX + version.to_string(); }
 
-bool update_check_runs_at_startup(bool stealth_mode, const std::string& current_version)
+bool update_check_runs_at_startup(bool allowed, const std::string& current_version)
 {
-    return !stealth_mode && QfsVersion::parse(current_version).has_value();
+    return allowed && QfsVersion::parse(current_version).has_value();
 }
 
 bool is_version_skipped(const std::string& version, const std::string& skipped_version)

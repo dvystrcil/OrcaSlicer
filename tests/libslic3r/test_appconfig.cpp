@@ -367,3 +367,88 @@ TEST_CASE("A vendor counts as installed only while one of its printers is select
     REQUIRE(config.vendors().count("BBL") == 1);
     CHECK_FALSE(config.has_installed_printer("BBL"));
 }
+
+namespace {
+
+constexpr NetworkService ALL_SERVICES[] = {NetworkService::QfsUpdates, NetworkService::PrinterProfiles, NetworkService::PresetSync,
+                                           NetworkService::BambuLab};
+
+// The setup wizard is finished, so stealth mode is only what the user set.
+AppConfig config_after_wizard()
+{
+    AppConfig config;
+    config.set("firstguide", "finish", "true");
+    return config;
+}
+
+} // namespace
+
+TEST_CASE("Turning off one network service leaves the others allowed", "[AppConfig][NetworkService]") {
+    AppConfig config = config_after_wizard();
+    for (NetworkService service : ALL_SERVICES)
+        config.set_bool(AppConfig::network_service_key(service), true);
+
+    const NetworkService off = GENERATE(from_range(std::begin(ALL_SERVICES), std::end(ALL_SERVICES)));
+    config.set_bool(AppConfig::network_service_key(off), false);
+
+    for (NetworkService service : ALL_SERVICES) {
+        CAPTURE(AppConfig::network_service_key(service));
+        CHECK(config.network_service_allowed(service) == (service != off));
+    }
+}
+
+TEST_CASE("Stealth mode blocks every network service and keeps its option", "[AppConfig][NetworkService]") {
+    AppConfig config = config_after_wizard();
+    const NetworkService service = GENERATE(from_range(std::begin(ALL_SERVICES), std::end(ALL_SERVICES)));
+    config.set_bool(AppConfig::network_service_key(service), true);
+    REQUIRE(config.network_service_allowed(service));
+
+    SECTION("set by the user") { config.set_bool("stealth_mode", true); }
+    SECTION("until the setup wizard is finished") { config.set("firstguide", "finish", "false"); }
+
+    CHECK_FALSE(config.network_service_allowed(service));
+    CHECK(config.network_service_setting(service));
+}
+
+TEST_CASE("Bambu Lab services follow the installed printers until the user chooses", "[AppConfig][NetworkService]") {
+    AppConfig config = config_after_wizard();
+    CHECK_FALSE(config.network_service_allowed(NetworkService::BambuLab));
+
+    config.set_variant("BBL", "Bambu Lab A1", "0.4", true);
+    CHECK(config.network_service_allowed(NetworkService::BambuLab));
+
+    config.set_bool(AppConfig::network_service_key(NetworkService::BambuLab), false);
+    CHECK_FALSE(config.network_service_allowed(NetworkService::BambuLab));
+
+    config.set_variant("BBL", "Bambu Lab A1", "0.4", false);
+    config.set_bool(AppConfig::network_service_key(NetworkService::BambuLab), true);
+    CHECK(config.network_service_allowed(NetworkService::BambuLab));
+}
+
+TEST_CASE("Settings from before the network options keep their meaning", "[AppConfig][NetworkService]") {
+    ScopedDataDir data_dir("before-network-options");
+    const std::string path = AppConfig::config_path(data_dir.dir.string(), AppConfig::EAppMode::Editor);
+    const bool on = GENERATE(true, false);
+    const std::string value = on ? "true" : "false";
+
+    SECTION("stealth mode stays the master switch") {
+        std::ofstream(path, std::ios::binary) << R"({"app":{"stealth_mode":")" << value
+            << R"(","sync_user_preset":"true","sync_system_preset":"true"},"firstguide":{"finish":"true"},)"
+            << R"("models":[{"vendor":"BBL","model":"Bambu Lab A1","nozzle_diameter":"0.4"}]})";
+        AppConfig config;
+        REQUIRE(config.load().empty());
+        for (NetworkService service : ALL_SERVICES) {
+            CAPTURE(AppConfig::network_service_key(service));
+            CHECK(config.network_service_allowed(service) == !on);
+        }
+    }
+    SECTION("the two sync settings keep their value") {
+        std::ofstream(path, std::ios::binary) << R"({"app":{"stealth_mode":"false","sync_user_preset":")" << value
+            << R"(","sync_system_preset":")" << value << R"("},"firstguide":{"finish":"true"}})";
+        AppConfig config;
+        REQUIRE(config.load().empty());
+        CHECK(config.network_service_allowed(NetworkService::PresetSync) == on);
+        CHECK(config.network_service_allowed(NetworkService::PrinterProfiles) == on);
+        CHECK(config.network_service_allowed(NetworkService::QfsUpdates));
+    }
+}

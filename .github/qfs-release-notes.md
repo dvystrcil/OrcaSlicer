@@ -64,7 +64,7 @@ At each start, and when you choose Help → Check for Updates, QFS asks GitHub (
 
 - **What it sends:** a normal web request that names the program and its OrcaSlicer version (`OrcaSlicer/@ORCA_VERSION@`). It sends no install ID and nothing about your computer. As with every web request, GitHub sees your IP address.
 - **Stealth mode** turns off the check at start. Help → Check for Updates still works.
-- **Printer profile updates are separate.** They still come from OrcaSlicer's server (`check-version.orcaslicer.com`), which receives printer vendor names, installed profile versions and the OrcaSlicer version. The automatic check is off in stealth mode.
+- **Printer profile updates are separate.** They still come from OrcaSlicer's server (`check-version.orcaslicer.com`), which receives printer vendor names, installed profile versions and the OrcaSlicer version. The automatic check is off in stealth mode, and when "Update built-in presets automatically" is off in Preferences → Online. In earlier versions that setting did nothing: if you turned it off before, the automatic profile updates now stop. Turn it on to get them again.
 
 ## Bambu Lab update check
 

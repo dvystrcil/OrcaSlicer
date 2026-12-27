@@ -163,11 +163,11 @@ TEST_CASE("The offered page is the QFS release, whatever address the reply names
     CHECK(update.newest->url() == "https://github.com/dvystrcil/OrcaSlicer/releases/tag/qfs-2.5.4-4");
 }
 
-TEST_CASE("The startup check runs only for a release build outside stealth mode", "[QfsUpdateCheck]")
+TEST_CASE("The startup check runs only for a release build that is allowed to contact GitHub", "[QfsUpdateCheck]")
 {
-    CHECK(update_check_runs_at_startup(false, "2.5.4-3"));
-    CHECK_FALSE(update_check_runs_at_startup(true, "2.5.4-3"));
-    CHECK_FALSE(update_check_runs_at_startup(false, "2.5.4 (development build)"));
+    CHECK(update_check_runs_at_startup(true, "2.5.4-3"));
+    CHECK_FALSE(update_check_runs_at_startup(false, "2.5.4-3"));
+    CHECK_FALSE(update_check_runs_at_startup(true, "2.5.4 (development build)"));
 }
 
 TEST_CASE("A development build that asks is told the newest release, not that it is out of date", "[QfsUpdateCheck]")

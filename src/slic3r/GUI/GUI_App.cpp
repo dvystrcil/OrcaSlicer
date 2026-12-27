@@ -1120,7 +1120,7 @@ void GUI_App::post_init()
     }
 
     // Start preset sync after project opened, otherwise we could have preset change during project opening which could cause crash 
-    if (app_config->get("sync_user_preset") == "true") {
+    if (app_config->network_service_allowed(NetworkService::PresetSync)) {
         // BBS loading user preset
         // Always async, not such startup step
         // BOOST_LOG_TRIVIAL(info) << "Loading user presets...";
@@ -1141,13 +1141,7 @@ void GUI_App::post_init()
         CallAfter([this] {
             bool cw_showed = this->config_wizard_startup();
 
-            if (!app_config->get_stealth_mode()) {
-                std::string http_url = get_http_url(app_config->get_country_code());
-                std::string language = GUI::into_u8(current_language_code());
-                std::string network_ver = Slic3r::NetworkAgent::get_version();
-                bool        sys_preset  = app_config->get("sync_system_preset") == "true";
-                this->preset_updater->sync(http_url, language, network_ver, sys_preset ? preset_bundle : nullptr);
-            }
+            this->preset_updater->sync(get_http_url(app_config->get_country_code()), Slic3r::NetworkAgent::get_version());
 
             this->check_new_version_sf();
             if (!cw_showed)
@@ -1913,7 +1907,7 @@ void GUI_App::restart_networking()
             mainframe->update_side_preset_ui();
         }
 
-        if (app_config->get("sync_user_preset") == "true") {
+        if (app_config->network_service_allowed(NetworkService::PresetSync)) {
             start_sync_user_preset();
         }
         // if (mainframe && this->app_config->get("staff_pick_switch") == "true") {
@@ -6270,7 +6264,7 @@ void GUI_App::on_user_login_handle(wxCommandEvent &evt)
 
     // Ensure sync thread starts after login completes (regardless of login type).
     // Safe: start_sync_user_preset() has a dedup guard (m_user_sync_token) to prevent duplicate threads.
-    if (app_config->get("sync_user_preset") == "true") {
+    if (app_config->network_service_allowed(NetworkService::PresetSync)) {
         start_sync_user_preset();
     }
 
@@ -6413,8 +6407,8 @@ void GUI_App::check_new_version(bool show_tips, int by_user)
 
 void GUI_App::check_new_version_sf(bool show_tips, int by_user)
 {
-    if (by_user == 0 && !update_check_runs_at_startup(app_config->get_stealth_mode(), qfs_version)) {
-        BOOST_LOG_TRIVIAL(info) << "Update check skipped at startup: stealth mode or a development build";
+    if (by_user == 0 && !update_check_runs_at_startup(app_config->network_service_allowed(NetworkService::QfsUpdates), qfs_version)) {
+        BOOST_LOG_TRIVIAL(info) << "Update check skipped at startup: turned off, stealth mode or a development build";
         return;
     }
 
