@@ -1435,32 +1435,6 @@ bool AppConfig::has_installed_printer(const std::string &vendor) const
     return std::any_of(it->second.begin(), it->second.end(), [](const auto &model) { return !model.second.empty(); });
 }
 
-const char* AppConfig::network_service_key(NetworkService service)
-{
-    switch (service) {
-    case NetworkService::QfsUpdates: return "check_qfs_updates";
-    case NetworkService::PrinterProfiles: return "sync_system_preset";
-    case NetworkService::PresetSync: return "sync_user_preset";
-    case NetworkService::BambuLab: return "bambu_lab_services";
-    }
-    return "";
-}
-
-bool AppConfig::network_service_setting(NetworkService service) const
-{
-    const char *key = network_service_key(service);
-    if (get(key).empty()) {
-        // Not chosen yet: only Bambu printers use Bambu Lab's services.
-        return service != NetworkService::BambuLab || has_installed_printer("BBL");
-    }
-    return get_bool(key);
-}
-
-bool AppConfig::network_service_allowed(NetworkService service)
-{
-    return !get_stealth_mode() && network_service_setting(service);
-}
-
 void AppConfig::set_vendors(const AppConfig &from)
 {
     m_vendors = from.m_vendors;

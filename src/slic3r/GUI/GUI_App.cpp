@@ -51,6 +51,7 @@
 #include <filesystem>
 #include <ctime>
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/NetworkServices.hpp"
 #include <ios>
 #include <chrono>
 #include <functional>
@@ -1120,7 +1121,7 @@ void GUI_App::post_init()
     }
 
     // Start preset sync after project opened, otherwise we could have preset change during project opening which could cause crash 
-    if (app_config->network_service_allowed(NetworkService::PresetSync)) {
+    if (network_service_allowed(*app_config, NetworkService::PresetSync)) {
         // BBS loading user preset
         // Always async, not such startup step
         // BOOST_LOG_TRIVIAL(info) << "Loading user presets...";
@@ -1907,7 +1908,7 @@ void GUI_App::restart_networking()
             mainframe->update_side_preset_ui();
         }
 
-        if (app_config->network_service_allowed(NetworkService::PresetSync)) {
+        if (network_service_allowed(*app_config, NetworkService::PresetSync)) {
             start_sync_user_preset();
         }
         // if (mainframe && this->app_config->get("staff_pick_switch") == "true") {
@@ -6264,7 +6265,7 @@ void GUI_App::on_user_login_handle(wxCommandEvent &evt)
 
     // Ensure sync thread starts after login completes (regardless of login type).
     // Safe: start_sync_user_preset() has a dedup guard (m_user_sync_token) to prevent duplicate threads.
-    if (app_config->network_service_allowed(NetworkService::PresetSync)) {
+    if (network_service_allowed(*app_config, NetworkService::PresetSync)) {
         start_sync_user_preset();
     }
 
@@ -6407,7 +6408,7 @@ void GUI_App::check_new_version(bool show_tips, int by_user)
 
 void GUI_App::check_new_version_sf(bool show_tips, int by_user)
 {
-    if (by_user == 0 && !update_check_runs_at_startup(app_config->network_service_allowed(NetworkService::QfsUpdates), qfs_version)) {
+    if (by_user == 0 && !update_check_runs_at_startup(network_service_allowed(*app_config, NetworkService::QfsUpdates), qfs_version)) {
         BOOST_LOG_TRIVIAL(info) << "Update check skipped at startup: turned off, stealth mode or a development build";
         return;
     }

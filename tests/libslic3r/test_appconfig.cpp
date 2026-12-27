@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/NetworkServices.hpp"
 #include "libslic3r/Thread.hpp"
 #include "../slic3rutils/plugin_test_utils.hpp"
 #include "test_utils.hpp"
@@ -386,43 +387,43 @@ AppConfig config_after_wizard()
 TEST_CASE("Turning off one network service leaves the others allowed", "[AppConfig][NetworkService]") {
     AppConfig config = config_after_wizard();
     for (NetworkService service : ALL_SERVICES)
-        config.set_bool(AppConfig::network_service_key(service), true);
+        config.set_bool(network_service_key(service), true);
 
     const NetworkService off = GENERATE(from_range(std::begin(ALL_SERVICES), std::end(ALL_SERVICES)));
-    config.set_bool(AppConfig::network_service_key(off), false);
+    config.set_bool(network_service_key(off), false);
 
     for (NetworkService service : ALL_SERVICES) {
-        CAPTURE(AppConfig::network_service_key(service));
-        CHECK(config.network_service_allowed(service) == (service != off));
+        CAPTURE(network_service_key(service));
+        CHECK(network_service_allowed(config, service) == (service != off));
     }
 }
 
 TEST_CASE("Stealth mode blocks every network service and keeps its option", "[AppConfig][NetworkService]") {
     AppConfig config = config_after_wizard();
     const NetworkService service = GENERATE(from_range(std::begin(ALL_SERVICES), std::end(ALL_SERVICES)));
-    config.set_bool(AppConfig::network_service_key(service), true);
-    REQUIRE(config.network_service_allowed(service));
+    config.set_bool(network_service_key(service), true);
+    REQUIRE(network_service_allowed(config, service));
 
     SECTION("set by the user") { config.set_bool("stealth_mode", true); }
     SECTION("until the setup wizard is finished") { config.set("firstguide", "finish", "false"); }
 
-    CHECK_FALSE(config.network_service_allowed(service));
-    CHECK(config.network_service_setting(service));
+    CHECK_FALSE(network_service_allowed(config, service));
+    CHECK(network_service_setting(config, service));
 }
 
 TEST_CASE("Bambu Lab services follow the installed printers until the user chooses", "[AppConfig][NetworkService]") {
     AppConfig config = config_after_wizard();
-    CHECK_FALSE(config.network_service_allowed(NetworkService::BambuLab));
+    CHECK_FALSE(network_service_allowed(config, NetworkService::BambuLab));
 
     config.set_variant("BBL", "Bambu Lab A1", "0.4", true);
-    CHECK(config.network_service_allowed(NetworkService::BambuLab));
+    CHECK(network_service_allowed(config, NetworkService::BambuLab));
 
-    config.set_bool(AppConfig::network_service_key(NetworkService::BambuLab), false);
-    CHECK_FALSE(config.network_service_allowed(NetworkService::BambuLab));
+    config.set_bool(network_service_key(NetworkService::BambuLab), false);
+    CHECK_FALSE(network_service_allowed(config, NetworkService::BambuLab));
 
     config.set_variant("BBL", "Bambu Lab A1", "0.4", false);
-    config.set_bool(AppConfig::network_service_key(NetworkService::BambuLab), true);
-    CHECK(config.network_service_allowed(NetworkService::BambuLab));
+    config.set_bool(network_service_key(NetworkService::BambuLab), true);
+    CHECK(network_service_allowed(config, NetworkService::BambuLab));
 }
 
 TEST_CASE("Settings from before the network options keep their meaning", "[AppConfig][NetworkService]") {
@@ -438,8 +439,8 @@ TEST_CASE("Settings from before the network options keep their meaning", "[AppCo
         AppConfig config;
         REQUIRE(config.load().empty());
         for (NetworkService service : ALL_SERVICES) {
-            CAPTURE(AppConfig::network_service_key(service));
-            CHECK(config.network_service_allowed(service) == !on);
+            CAPTURE(network_service_key(service));
+            CHECK(network_service_allowed(config, service) == !on);
         }
     }
     SECTION("the two sync settings keep their value") {
@@ -447,8 +448,8 @@ TEST_CASE("Settings from before the network options keep their meaning", "[AppCo
             << R"(","sync_system_preset":")" << value << R"("},"firstguide":{"finish":"true"}})";
         AppConfig config;
         REQUIRE(config.load().empty());
-        CHECK(config.network_service_allowed(NetworkService::PresetSync) == on);
-        CHECK(config.network_service_allowed(NetworkService::PrinterProfiles) == on);
-        CHECK(config.network_service_allowed(NetworkService::QfsUpdates));
+        CHECK(network_service_allowed(config, NetworkService::PresetSync) == on);
+        CHECK(network_service_allowed(config, NetworkService::PrinterProfiles) == on);
+        CHECK(network_service_allowed(config, NetworkService::QfsUpdates));
     }
 }
