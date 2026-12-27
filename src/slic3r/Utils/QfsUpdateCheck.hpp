@@ -53,9 +53,9 @@ struct UpdateCheckResult
     std::string               detail;
 };
 
-// Whether the check that nobody asked for may run: not in stealth mode, and not in a development
-// build, which has no release version to compare.
-bool update_check_runs_at_startup(bool stealth_mode, const std::string& current_version);
+// Whether the check that nobody asked for may run: `allowed` (its option is on, stealth mode is off),
+// and not a development build, which has no release version to compare.
+bool update_check_runs_at_startup(bool allowed, const std::string& current_version);
 
 // "Skip this Version" covers the skipped release and older ones.
 bool is_version_skipped(const std::string& version, const std::string& skipped_version);
