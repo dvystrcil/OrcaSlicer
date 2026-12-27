@@ -1427,6 +1427,14 @@ void AppConfig::set_variant(const std::string &vendor, const std::string &model,
     m_dirty = true;
 }
 
+bool AppConfig::has_installed_printer(const std::string &vendor) const
+{
+    const auto it = m_vendors.find(vendor);
+    if (it == m_vendors.end()) { return false; }
+    // A deselected model stays listed, with no variants.
+    return std::any_of(it->second.begin(), it->second.end(), [](const auto &model) { return !model.second.empty(); });
+}
+
 void AppConfig::set_vendors(const AppConfig &from)
 {
     m_vendors = from.m_vendors;
