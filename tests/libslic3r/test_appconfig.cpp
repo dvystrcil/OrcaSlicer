@@ -349,6 +349,16 @@ TEST_CASE("The Stealth mode setting stays on after sign-in", "[AppConfig]") {
     CHECK(config.get_stealth_mode());
 }
 
+TEST_CASE("Only a sign-in to Bambu Lab's cloud checks its privacy policy", "[AppConfig]") {
+    AppConfig config;
+    config.set("firstguide", "finish", "true");
+    CHECK(config.sign_in_checks_bambu_privacy("bbl"));
+    CHECK_FALSE(config.sign_in_checks_bambu_privacy("orca"));
+
+    config.set_bool("stealth_mode", true);
+    CHECK_FALSE(config.sign_in_checks_bambu_privacy("bbl"));
+}
+
 TEST_CASE("A vendor counts as installed only while one of its printers is selected", "[AppConfig]") {
     AppConfig config;
     CHECK_FALSE(config.has_installed_printer("BBL"));
