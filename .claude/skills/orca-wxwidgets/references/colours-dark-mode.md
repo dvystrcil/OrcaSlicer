@@ -39,7 +39,7 @@ Contents: [Rules](#rules) · [wxColour](#wxcolour) · [System colours and appear
     hidden) window must be reached from `MainFrame::on_sys_color_changed`. → [Runtime switch](#runtime-theme-switch-and-re-applying-colours)
 11. A `wxEVT_SYS_COLOUR_CHANGED` handler on a TLW or container calls `Skip()` and is idempotent. Do not rely on the
     event reaching nested children in Orca. → [wxEVT_SYS_COLOUR_CHANGED](#wxevt_sys_colour_changed)
-12. Do not call `wxApp::SetAppearance()` or change the `MSWEnableDarkMode(DarkMode_Auto)` → `NppDarkMode::InitDarkMode()`
+12. Do not call `wxApp::SetAppearance()` (GTK: only through `apply_native_appearance()`) or change the `MSWEnableDarkMode(DarkMode_Auto)` → `NppDarkMode::InitDarkMode()`
     order in `GUI_App::on_init_inner`. → [wxMSW dark mode](#wxmsw-dark-mode-mswenabledarkmode-setappearance-wxdarkmodesettings)
 13. An explicit `dark_color_mode` ("0" or "1") wins in both directions; `check_dark_mode()` is only the fallback for an
     unset key. → [Orca state](#orca-dark-mode-state)
@@ -311,7 +311,7 @@ on: `GetColour()` returns the dark palette, new native controls are dark-enabled
   NppDarkMode::InitDarkMode(init_dark, sys_menu); // then ForceDark/ForceLight overrides AllowDark
   ```
   Cite: bf397a0632 (`GUI_App.cpp`, `GUI_App::on_init_inner`).
-- **Rule:** Do not call `wxTheApp->SetAppearance(...)` in Orca.
+- **Rule:** Do not call `wxTheApp->SetAppearance(...)` in Orca, except in `apply_native_appearance()` (GTK3).
   **Why:** MSW returns `CannotChange` (Orca already called `MSWEnableDarkMode`), GTK2 fails, and macOS pins
   `NSApp.appearance` while `GUI_App::dark_mode()` keeps reading the system `AppleInterfaceStyle` — the two would
   disagree.
@@ -509,7 +509,7 @@ entries are not keys — always call `SetStyle()`.
 
 | State | Set by | Read by |
 |---|---|---|
-| app_config `dark_color_mode` ("1"/"0") | Windows: the Preferences checkbox (`PreferencesDialog::create_item_darkmode`, `#ifdef _WIN32`); `AppConfig::set_defaults` sets `"0"` when empty (`#ifdef _WIN32`). macOS/Linux: overwritten from `GetAppearance().IsDark()` at startup (`GUI_App::on_init_inner`, `#ifndef __WINDOWS__`) and by `update_dark_config()` on every SYS_COLOUR event. | `GUI_App::dark_mode()` (non-macOS); `Plater::priv::on_change_color_mode` and other GL/web code that reads the key directly — new code calls `dark_mode()` instead |
+| app_config `dark_color_mode` ("1"/"0") | Windows: the Preferences checkbox (`PreferencesDialog::create_item_darkmode`, `#ifdef _WIN32`); `AppConfig::set_defaults` sets `"0"` when empty (`#ifdef _WIN32`). macOS/Linux: overwritten at startup (`GUI_App::on_init_inner`, `#ifndef __WINDOWS__`) and by `update_dark_config()` on every SYS_COLOUR event, from `GetAppearance().IsDark()` or, on Linux, from an explicit `appearance_choice`. | `GUI_App::dark_mode()` (non-macOS); `Plater::priv::on_change_color_mode` and other GL/web code that reads the key directly — new code calls `dark_mode()` instead |
 | `GUI_App::m_is_dark_mode` | `GUI_App::Update_dark_mode_flag()` (= `dark_mode()`) | `GUI_App::UpdateDarkUI` (the walk) only |
 | `StateColor` file-static `gDarkMode` | `StateColor::SetDarkMode`, called only from `GUI_App::init_label_colours()` | `darkModeColorFor`, `colorForStates` |
 | NppDarkMode `g_darkModeEnabled` (Windows) | `NppDarkMode::InitDarkMode` / `SetDarkMode` | title bars, explorer theme, scrollbars, DVC header |
@@ -529,8 +529,14 @@ entries are not keys — always call `SetStyle()`.
 3.3 migration: off MSW the three are identical (`src/common/settcmn.cpp:71-84`), and on MSW it is reached only for an
 unset key and for Windows menu bitmaps, where matching wx's own menu state is the point.
 
-There is **no "follow system" setting and no in-app override on macOS/Linux**: the app mirrors the OS and re-syncs
-the config on each SYS_COLOUR event. `SUPPORT_DARK_MODE` is defined unconditionally in `libslic3r/AppConfig.hpp`, and
+**Linux (GTK3)** has a "Dark mode" choice in Preferences: Follow system, Light or Dark. It is stored in the key
+`appearance_choice` (`"system"`/`"light"`/`"dark"`; missing or unknown = follow). `dark_color_mode` stays the derived
+"dark right now" value: `update_dark_config()` and `on_init_inner` set it to
+`resolve_dark_mode(get_appearance_choice(), IsDark())`. `GUI_App::apply_appearance_choice()` applies the choice to GTK
+(`apply_native_appearance()`, `AppearanceChoice.cpp`) and then sends one SYS_COLOUR event to every top-level window.
+`wxApp::SetAppearance()` alone is not enough: it fails without a desktop portal and with `GTK_THEME`, it leaves a theme
+without a dark variant light, and `System` does not restore a `*-dark` theme name. **macOS** has no in-app override: the
+app mirrors the OS and re-syncs the config on each SYS_COLOUR event. `SUPPORT_DARK_MODE` is defined unconditionally in `libslic3r/AppConfig.hpp`, and
 `_MSW_DARK_MODE` is defined to 1 on every platform in `GUI_App.hpp` — neither is a platform gate. Windows-only code
 sits under `__WINDOWS__`/`_WIN32` (NppDarkMode sources are added only `if (WIN32)` in `src/slic3r/CMakeLists.txt`).
 The other theme-dependent `GUI_App` colours (`m_color_label_modified`, `m_color_label_sys` `#363636`/`#B2B3B5`,

@@ -161,7 +161,7 @@ The order inside `on_init_inner` that contributors depend on:
    certificate prompt.
 4. `load_language()` — language, colour mode and fonts must be initialised before the first UI
    action; the app exits if loading the language fails.
-5. Dark-mode initialisation (non-Windows writes `dark_color_mode` from the system appearance;
+5. Dark-mode initialisation (non-Windows writes `dark_color_mode` from the system appearance or, on Linux, the user's choice;
    Windows calls `MSWEnableDarkMode(DarkMode_Auto)` before `NppDarkMode::InitDarkMode`) —
    `references/colours-dark-mode.md`.
 6. `SplashScreen` (if `show_splash_screen`), held in a `wxWeakRef` and advanced with
