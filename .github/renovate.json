@@ -1,0 +1,26 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Updates the pinned actions in QFS's own workflows only. The other workflows come from OrcaSlicer: a change there would conflict with its next update. The libraries in deps/ need a licence review first.",
+  "extends": ["local>dvystrcil/renovate-config", ":disableDependencyDashboard"],
+  "forkProcessing": "enabled",
+  "enabledManagers": ["github-actions"],
+  "includePaths": [
+    ".github/workflows/compiler-cache-cleanup.yml",
+    ".github/workflows/linux-arc-baseline.yml",
+    ".github/workflows/qfs-library-watch.yml",
+    ".github/workflows/qfs-nightly.yml",
+    ".github/workflows/qfs-release.yml",
+    ".github/workflows/secret-scan.yml",
+    ".github/workflows/windows-x64.yml"
+  ],
+  "automerge": false,
+  "schedule": ["before 9am on monday"],
+  "timezone": "America/Los_Angeles",
+  "packageRules": [
+    {
+      "description": "One pull request for all of them: each one starts the Linux and Windows builds",
+      "matchManagers": ["github-actions"],
+      "groupName": "actions of the QFS workflows"
+    }
+  ]
+}

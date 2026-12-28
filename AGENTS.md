@@ -44,6 +44,7 @@ ctest --test-dir ./tests/fff_print -C Release
 - **The pull request title becomes a line in the release notes.** Write it for a user.
 - **A failed run** opens an issue "QFS nightly: ...", and the next good run closes it.
 - **Vulnerable libraries.** `.github/workflows/qfs-library-watch.yml` looks up the bundled libraries in the OSV database every day and keeps one issue per library. A new library in `deps/` has to be listed in `scripts/library_watch.py`; a test checks that.
+- **Actions in our own workflows.** Renovate updates their pins, in one pull request that a person merges. A new workflow of ours has to be listed in `.github/renovate.json`; a test checks that. Leave the workflows that come from OrcaSlicer out: a change there conflicts with the next update.
 - **OrcaSlicer point releases** arrive as a pull request that merges the upstream tag. It merges itself when every check passed, the Windows build included. A conflict, a failed check, a changed library or a new scheduled workflow leaves it for a person, and an issue says so. Then merge it with **"Create a merge commit"**, never squash or rebase: otherwise git does not know that the upstream commits are in, and the next update conflicts with all of them. Every other pull request is squashed.
 
 ## Documentation
