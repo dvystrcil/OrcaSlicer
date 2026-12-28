@@ -16,7 +16,8 @@ name: Windows x64 build
 # A merge that changes the build runs it, so that the caches on the base branch stay new: other
 # branches can load only those. Without that, a build after a few merges compiles most of QFS
 # again (70 minutes instead of 4), and changed dependencies are built while somebody waits.
-# For any other branch, start it by hand. A pull request runs it only when it changes this file.
+# For any other branch, start it by hand. A pull request runs it only when it changes this file
+# or the OrcaSlicer version.
 on:
   push:
     branches:
@@ -46,6 +47,7 @@ on:
     branches:
       - qfs
     paths:
+      - version.inc   # an OrcaSlicer update, which merges by itself when this passes
       - .github/workflows/windows-x64.yml
 
 # On the base branch the next merge waits, because a stopped build saves no cache.

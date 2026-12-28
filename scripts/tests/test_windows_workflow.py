@@ -84,6 +84,13 @@ class WindowsWorkflow(unittest.TestCase):
             self.assertIn(f"      - {path}\n", push[1])
         self.assertNotIn("tags", push[1])
 
+    def test_an_orcaslicer_update_is_built_for_windows_before_the_merge(self):
+        # Every update changes version.inc, and it merges by itself when this check passed.
+        triggers = self.code[self.code.index("\non:"):self.code.index("\nconcurrency:")]
+        pull_request = re.search(r"(?m)^  pull_request:\n((?:    .*\n?)+)", triggers)
+        self.assertIsNotNone(pull_request)
+        self.assertIn("      - version.inc", pull_request[1])
+
     def test_a_merge_does_not_stop_the_build_of_the_merge_before_it(self):
         # A stopped build saves nothing, and new dependencies take more than an hour.
         self.assertRegex(self.code, r"(?m)^  cancel-in-progress: \$\{\{ github\.ref != 'refs/heads/qfs' \}\}$")
