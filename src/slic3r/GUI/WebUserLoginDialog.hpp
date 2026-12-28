@@ -48,7 +48,7 @@ namespace GUI {
 class ZUserLogin : public wxDialog
 {
 public:
-    explicit ZUserLogin(std::shared_ptr<ICloudServiceAgent> cloud_agent);
+    explicit ZUserLogin(std::shared_ptr<ICloudServiceAgent> cloud_agent, const std::string& provider);
     virtual ~ZUserLogin();
 
     void load_url(wxString &url);
