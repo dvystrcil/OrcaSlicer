@@ -64,6 +64,8 @@ QFS keeps its **own configuration folder**, apart from stock OrcaSlicer, so you 
 - QFS keeps its own cloud sign-in. Signing in or out in QFS does not sign stock OrcaSlicer in or out.
 - `--datadir <folder>` still chooses any other folder.
 
+**Windows: files and web links.** QFS does not take over the file types (3MF, DRC, STL, STEP) or the `orcaslicer://` links of stock OrcaSlicer. To open them with QFS, turn them on in Preferences → Associate. If both programs have a file type turned on, stock OrcaSlicer takes it back at its next start, and QFS then turns its own option off. QFS up to 2.5.4-5 did take them over: to give them back, start stock OrcaSlicer once.
+
 ## Network access
 
 Preferences → Online → "Network access" has one option for each service that QFS contacts by itself:

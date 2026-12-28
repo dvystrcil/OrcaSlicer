@@ -1149,8 +1149,10 @@ wxBoxSizer *PreferencesDialog::create_item_checkbox(wxString title, wxString too
             bool pbool = app_config->get("associate_step") == "true" ? true : false;
             if (pbool) {
                 wxGetApp().associate_files(L"step");
+                wxGetApp().associate_files(L"stp");
             } else {
                 wxGetApp().disassociate_files(L"step");
+                wxGetApp().disassociate_files(L"stp");
             }
         }
 
@@ -1488,7 +1490,8 @@ wxBoxSizer* PreferencesDialog::create_item_link_association( wxString url_prefix
     // TRN %s is a URL scheme, for example "prusaslicer".
     wxString title = wxString::Format(_L("Associate %s://"), url_prefix);
     // TRN The first %s is a URL scheme, for example "prusaslicer"; the second is a website name.
-    wxString tooltip = wxString::Format(_L("Associate %s:// with OrcaSlicer so that Orca can open models from %s"), url_prefix, website_name);
+    wxString tooltip = website_name.empty() ? title :
+        wxString::Format(_L("Associate %s:// with OrcaSlicer so that Orca can open models from %s"), url_prefix, website_name);
 
     std::wstring registered_bin; // not used, just here to provide a ref to check fn
     bool reg_to_current_instance = wxGetApp().check_url_association(url_prefix.ToStdWstring(), registered_bin);
@@ -2370,6 +2373,10 @@ void PreferencesDialog::create_items()
 
     //// ASSOCIATE > WebLinks
     g_sizer->Add(create_item_title(_L("Associate web links to OrcaSlicer")), 1, wxEXPAND);
+
+    // Orca QFS: QFS does not take these links from stock OrcaSlicer by itself, so the user can choose here.
+    auto associate_url_orca    = create_item_link_association(L"orcaslicer", "");
+    g_sizer->Add(associate_url_orca);
 
     auto associate_url_prusa   = create_item_link_association(L"prusaslicer", "Printables.com");
     g_sizer->Add(associate_url_prusa);

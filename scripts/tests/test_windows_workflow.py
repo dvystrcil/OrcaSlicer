@@ -95,6 +95,10 @@ class WindowsWorkflow(unittest.TestCase):
         # A stopped build saves nothing, and new dependencies take more than an hour.
         self.assertRegex(self.code, r"(?m)^  cancel-in-progress: \$\{\{ github\.ref != 'refs/heads/qfs' \}\}$")
 
+    def test_the_built_program_is_started_next_to_the_registry_entries_of_stock(self):
+        for check in ("check_windows_start.ps1", "check_windows_associations.ps1"):
+            self.assertIn(f"run: scripts\\{check} -Exe build\\OrcaSlicer\\orca-slicer.exe", self.code)
+
     def test_actions_are_pinned_to_a_commit(self):
         uses = re.findall(r"uses:\s*(\S+)", self.code)
         self.assertTrue(uses)
