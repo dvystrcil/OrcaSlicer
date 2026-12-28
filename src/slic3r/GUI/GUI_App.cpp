@@ -433,27 +433,35 @@ std::string VersionInfo::convert_short_version(std::string full_version)
 }
 
 #ifdef _WIN32
-bool is_associate_files(std::wstring extend)
+// Orca QFS: not stock OrcaSlicer's " Orca.Slicer.1". With a shared ID, QFS took stock's file types for its
+// own, and pointed them at itself.
+static const std::wstring PROG_ID = L"QualityFirstSlicer.1";
+
+// The ID of the program that opens this file type, or nothing.
+static std::wstring file_type_owner(const std::wstring& extend)
 {
-    wchar_t app_path[MAX_PATH];
-    ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
+    wchar_t value[1000];
+    DWORD   size = sizeof(value);
+    if (::RegGetValueW(HKEY_CURRENT_USER, (L"Software\\Classes\\." + extend).c_str(), nullptr, RRF_RT_REG_SZ, nullptr, value, &size) != ERROR_SUCCESS)
+        return {};
+    return value;
+}
 
-    std::wstring prog_id             = L" Orca.Slicer.1";
-    std::wstring reg_base            = L"Software\\Classes";
-    std::wstring reg_extension       = reg_base + L"\\." + extend;
+bool is_associate_files(std::wstring extend) { return file_type_owner(extend) == PROG_ID; }
 
-    wchar_t szValueCurrent[1000];
-    DWORD   dwType;
-    DWORD   dwSize = sizeof(szValueCurrent);
-
-    int iRC = ::RegGetValueW(HKEY_CURRENT_USER, reg_extension.c_str(), nullptr, RRF_RT_ANY, &dwType, szValueCurrent, &dwSize);
-
-    bool bDidntExist = iRC == ERROR_FILE_NOT_FOUND;
-
-    if (!bDidntExist && ::wcscmp(szValueCurrent, prog_id.c_str()) == 0)
+// Whether QFS may take links of this kind without being asked: nobody has them, or the program that had
+// them is gone. An empty command means that the user turned them off in Preferences.
+static bool is_link_free(const std::wstring& url_prefix)
+{
+    wxRegKey key(wxRegKey::HKCR, url_prefix + L"\\shell\\open\\command");
+    if (!key.Exists())
         return true;
-
-    return false;
+    const std::wstring command = key.QueryDefaultValue().ToStdWstring();
+    if (command.empty())
+        return false;
+    const std::wstring program = command[0] == L'"' ? command.substr(1, command.find(L'"', 1) - 1) : command.substr(0, command.find(L' '));
+    boost::system::error_code ec;
+    return !boost::filesystem::exists(program, ec) && !ec;
 }
 #endif
 
@@ -3497,15 +3505,9 @@ bool GUI_App::on_init_inner()
 
     if (is_editor()) {
 #ifdef __WXMSW__
-        if (app_config->get("associate_3mf") == "true")
-            associate_files(L"3mf");
-        if (app_config->get("associate_stl") == "true")
-            associate_files(L"stl");
-        if (app_config->get("associate_step") == "true") {
-            associate_files(L"step");
-            associate_files(L"stp");
-        }
-        associate_url(L"orcaslicer");
+        restore_file_associations();
+        if (is_link_free(L"orcaslicer"))
+            associate_url(L"orcaslicer");
 
         if (app_config->get("associate_gcode") == "true")
             associate_files(L"gcode");
@@ -8916,15 +8918,7 @@ void GUI_App::open_preferences(PreferencesTab tab, const std::string& highlight_
                 this->plater_->reload_print();
 #ifdef _WIN32
             if (is_editor()) {
-                if (app_config->get("associate_3mf") == "true")
-                    associate_files(L"3mf");
-                if (app_config->get("associate_stl") == "true")
-                    associate_files(L"stl");
-                if (app_config->get("associate_step") == "true") {
-                    associate_files(L"step");
-                    associate_files(L"stp");
-                }
-                associate_url(L"orcaslicer");
+                restore_file_associations();
             }
             else {
                 if (app_config->get("associate_gcode") == "true")
@@ -10060,8 +10054,8 @@ void GUI_App::associate_files(std::wstring extend)
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
     std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Orca.Slicer.1";
-    std::wstring prog_desc = L"OrcaSlicer";
+    std::wstring prog_id = PROG_ID;
+    std::wstring prog_desc = L"Quality-First Slicer";
     std::wstring prog_command = prog_path + L" \"%1\"";
     std::wstring reg_base = L"Software\\Classes";
     std::wstring reg_extension = reg_base + L"\\." + extend;
@@ -10078,6 +10072,27 @@ void GUI_App::associate_files(std::wstring extend)
 #endif // WIN32
 }
 
+// Orca QFS: a file type that another program has taken since then stays with it, and its option is turned off.
+void GUI_App::restore_file_associations()
+{
+#ifdef WIN32
+    const std::pair<const char*, std::vector<std::wstring>> options[] = {
+        {"associate_3mf", {L"3mf"}}, {"associate_drc", {L"drc"}}, {"associate_stl", {L"stl"}}, {"associate_step", {L"step", L"stp"}}};
+    for (const auto& [option, types] : options) {
+        if (app_config->get(option) != "true")
+            continue;
+        bool any = false;
+        for (const std::wstring& type : types)
+            if (const std::wstring owner = file_type_owner(type); owner.empty() || owner == PROG_ID) {
+                associate_files(type);
+                any = true;
+            }
+        if (!any)
+            app_config->set(option, "false");
+    }
+#endif // WIN32
+}
+
 void GUI_App::disassociate_files(std::wstring extend)
 {
 #ifdef WIN32
@@ -10087,8 +10102,8 @@ void GUI_App::disassociate_files(std::wstring extend)
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
     std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Orca.Slicer.1";
-    std::wstring prog_desc = L"OrcaSlicer";
+    std::wstring prog_id = PROG_ID;
+    std::wstring prog_desc = L"Quality-First Slicer";
     std::wstring prog_command = prog_path + L" \"%1\"";
     std::wstring reg_base = L"Software\\Classes";
     std::wstring reg_extension = reg_base + L"\\." + extend;
@@ -10096,7 +10111,8 @@ void GUI_App::disassociate_files(std::wstring extend)
     std::wstring reg_prog_id_command = reg_prog_id + L"\\Shell\\Open\\Command";
 
     bool is_new = false;
-    is_new |= del_win_registry(HKEY_CURRENT_USER, reg_extension.c_str(), prog_id.c_str());
+    if (is_associate_files(extend)) // another program can have taken it
+        is_new |= del_win_registry(HKEY_CURRENT_USER, reg_extension.c_str(), prog_id.c_str());
 
     bool is_associate_3mf  = app_config->get("associate_3mf") == "true";
     bool is_associate_stl  = app_config->get("associate_stl") == "true";
