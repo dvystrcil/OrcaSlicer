@@ -1,5 +1,7 @@
 #include "AppearanceChoice.hpp"
 
+#include <string>
+
 #include <wx/platform.h>
 
 #ifdef __WXGTK3__

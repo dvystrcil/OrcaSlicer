@@ -121,6 +121,7 @@
 #include <wx/localedefs.h>
 #include <wx/eventfilter.h>
 #include <wx/toplevel.h>
+#include <wx/window.h>
 
 #ifdef _WIN32
 #include <windows.h>
