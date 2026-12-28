@@ -1,5 +1,6 @@
 #include "GUI.hpp"
 #include "GUI_Utils.hpp"
+#include "AppearanceChoice.hpp"
 #include "GUI_App.hpp"
 #include "I18N.hpp"
 
@@ -321,6 +322,15 @@ bool check_dark_mode() {
     return wxSystemSettings::GetAppearance().IsDark();
 }
 
+AppearanceChoice get_appearance_choice()
+{
+#ifdef __WXGTK3__
+    return parse_appearance_choice(wxGetApp().app_config->get(APPEARANCE_CHOICE_KEY));
+#else
+    return AppearanceChoice::FollowSystem;
+#endif
+}
+
 
 #ifdef _WIN32
 void update_dark_ui(wxWindow* window)
@@ -338,7 +348,7 @@ void update_dark_ui(wxWindow* window)
 void update_dark_config()
 {
     wxSystemAppearance app = wxSystemSettings::GetAppearance();
-    GUI::wxGetApp().app_config->set("dark_color_mode", app.IsDark() ? "1" : "0");
+    GUI::wxGetApp().app_config->set("dark_color_mode", resolve_dark_mode(get_appearance_choice(), app.IsDark()) ? "1" : "0");
     wxGetApp().Update_dark_mode_flag();
 }
 

@@ -1,4 +1,5 @@
 #include "Preferences.hpp"
+#include "AppearanceChoice.hpp"
 #include "CloudProvider.hpp"
 #include "OptionsGroup.hpp"
 #include "GUI_App.hpp"
@@ -371,7 +372,7 @@ wxBoxSizer* PreferencesDialog::create_item_combobox(wxString title, wxString too
     return sizer;
 }
 
-wxBoxSizer *PreferencesDialog::create_item_combobox(wxString title, wxString tooltip, std::string param, std::vector<wxString> vlist, std::vector<std::string> config_name_index, const wxString wiki_url)
+wxBoxSizer *PreferencesDialog::create_item_combobox(wxString title, wxString tooltip, std::string param, std::vector<wxString> vlist, std::vector<std::string> config_name_index, const wxString wiki_url, std::function<void()> onchange)
 {
     assert(vlist.size() == config_name_index.size());
     unsigned int current_index = 0;
@@ -387,8 +388,10 @@ wxBoxSizer *PreferencesDialog::create_item_combobox(wxString title, wxString too
     auto [sizer, combobox] = create_item_combobox_base(title, tooltip, param, vlist, current_index);
 
     //// save config
-    combobox->GetDropDown().Bind(wxEVT_COMBOBOX, [this, param, config_name_index](wxCommandEvent& e) {
+    combobox->GetDropDown().Bind(wxEVT_COMBOBOX, [this, param, config_name_index, onchange](wxCommandEvent& e) {
         app_config->set(param, config_name_index[e.GetSelection()]);
+        if (onchange)
+            onchange();
         e.Skip();
     });
 
@@ -1744,6 +1747,19 @@ void PreferencesDialog::create_items()
 #ifdef _WIN32
     auto item_darkmode         = create_item_darkmode(_L("Enable dark Mode"), "", "dark_color_mode");
     g_sizer->Add(item_darkmode);
+#endif
+
+#ifdef __WXGTK3__
+    std::vector<wxString>    AppearanceLabels = {
+        // TRN Options of the "Dark mode" setting: use the mode of the desktop, always light, always dark.
+        _L("Follow system"), _L_CONTEXT("Light", "Dark mode"), _L_CONTEXT("Dark", "Dark mode")};
+    std::vector<std::string> AppearanceValues = {APPEARANCE_FOLLOW_SYSTEM, APPEARANCE_LIGHT, APPEARANCE_DARK};
+    auto item_appearance       = create_item_combobox(_L("Dark mode"),
+        _L("Follow system: use the light or dark mode of your desktop.\nLight, Dark: always use this mode, whatever the desktop uses."),
+        APPEARANCE_CHOICE_KEY, AppearanceLabels, AppearanceValues, wxEmptyString,
+        // Later, when the drop-down list is closed: the switch refreshes every window.
+        [] { wxGetApp().CallAfter([] { wxGetApp().apply_appearance_choice(); }); });
+    g_sizer->Add(item_appearance);
 #endif
 
     auto item_single_instance  = create_item_checkbox(_L("Allow only one OrcaSlicer instance"),

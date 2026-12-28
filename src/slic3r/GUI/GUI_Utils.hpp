@@ -37,6 +37,7 @@
 #include <wx/version.h>
 #include <wx/toplevel.h>
 #include <wx/string.h>
+#include "AppearanceChoice.hpp"
 #include "Event.hpp"
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/Color.hpp"
@@ -101,6 +102,8 @@ wxFont get_default_font_for_dpi(const wxWindow* window, int dpi);
 inline wxFont get_default_font(const wxWindow* window) { return get_default_font_for_dpi(window, get_dpi_for_window(window)); }
 
 bool check_dark_mode();
+// The "Dark mode" choice in Preferences. Always FollowSystem where Preferences does not offer it (Windows, macOS).
+AppearanceChoice get_appearance_choice();
 void update_dark_config();
 #ifdef _WIN32
 void update_dark_ui(wxWindow* window);
