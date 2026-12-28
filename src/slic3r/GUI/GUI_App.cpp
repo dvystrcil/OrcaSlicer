@@ -461,7 +461,7 @@ static bool is_link_free(const std::wstring& url_prefix)
         return false;
     const std::wstring program = command[0] == L'"' ? command.substr(1, command.find(L'"', 1) - 1) : command.substr(0, command.find(L' '));
     boost::system::error_code ec;
-    return !boost::filesystem::exists(program, ec) && !ec;
+    return boost::filesystem::status(program, ec).type() == boost::filesystem::file_not_found;
 }
 #endif
 
