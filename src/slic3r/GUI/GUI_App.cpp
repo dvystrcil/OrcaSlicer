@@ -6,6 +6,7 @@
 #include "libslic3r/Technologies.hpp"
 #include "libslic3r/Platform.hpp"
 #include "GUI_App.hpp"
+#include "AppearanceChoice.hpp"
 #include "BBLTopbar.hpp"
 #include "Shortcuts.hpp"
 #include "DeviceCore/DevConfigUtil.h"
@@ -3328,6 +3329,9 @@ bool GUI_App::on_init_inner()
     // widget is built: many widgets resolve StateColor::darkModeColorFor() once, at construction.
     load_theme_json_file((boost::filesystem::path(data_dir()) / "theme.json").string());
 
+    // Before the first window, so that native widgets and our own colours start in the mode the user chose.
+    apply_appearance_choice();
+
 // initialize label colors and fonts
     init_label_colours();
     init_fonts();
@@ -3398,7 +3402,7 @@ bool GUI_App::on_init_inner()
     // differs from it, refresh them, or dialogs that map their colours stay in the old mode for this session.
     const bool saved_dark_mode = dark_mode();
     wxSystemAppearance app = wxSystemSettings::GetAppearance();
-    GUI::wxGetApp().app_config->set("dark_color_mode", app.IsDark() ? "1" : "0");
+    GUI::wxGetApp().app_config->set("dark_color_mode", resolve_dark_mode(get_appearance_choice(), app.IsDark()) ? "1" : "0");
     GUI::wxGetApp().app_config->save();
     if (dark_mode() != saved_dark_mode) {
         init_label_colours();
@@ -4792,6 +4796,29 @@ static void update_dark_children_ui(wxWindow* window, bool just_buttons_update =
 void GUI_App::UpdateDarkUIWin(wxWindow* win)
 {
     update_dark_children_ui(win);
+}
+
+void GUI_App::apply_appearance_choice()
+{
+#ifdef __WXGTK3__
+    const AppearanceChoice choice   = get_appearance_choice();
+    const bool             was_dark = dark_mode();
+    apply_native_appearance(choice);
+    // At startup "Follow system" leaves the saved mode to the check in on_init_inner().
+    if (mainframe == nullptr && choice == AppearanceChoice::FollowSystem)
+        return;
+
+    update_dark_config();
+    app_config->save();
+    if (dark_mode() == was_dark)
+        return;
+    // The same event as for a switch of the desktop, so every window refreshes the way it does then.
+    for (wxWindow *window : wxTopLevelWindows) {
+        wxSysColourChangedEvent event;
+        event.SetEventObject(window);
+        window->HandleWindowEvent(event);
+    }
+#endif
 }
 
 void GUI_App::Update_dark_mode_flag()

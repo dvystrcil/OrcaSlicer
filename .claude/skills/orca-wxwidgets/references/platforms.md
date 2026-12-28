@@ -260,8 +260,8 @@ Each bullet names the mechanism and the file that owns it.
   `wxEVT_DPI_CHANGED` [source], and `DPIAware` does not `Skip()` it. `wxEVT_MOVE_START/END` exist only on MSW
   (DPIAware uses them to defer rescaling while a window is dragged) → `references/dpi-bitmaps-fonts.md`.
 - **Dark mode:** `MSWEnableDarkMode(DarkMode_Auto)` runs before `NppDarkMode::InitDarkMode()`. After
-  that, `IsDark()` reports the OS apps setting, so `dark_color_mode` is consulted first. The runtime
-  dark-mode toggle is Windows-only. Menu bitmaps choose dark variants through `check_dark_mode()` →
+  that, `IsDark()` reports the OS apps setting, so `dark_color_mode` is consulted first. The "Enable dark Mode"
+  checkbox is Windows-only (Linux has its own choice, see below). Menu bitmaps choose dark variants through `check_dark_mode()` →
   `references/colours-dark-mode.md`.
 - **Popups:** the current popup is the wx-internal global `wxCurrentPopupWindow`. Focus changes and
   clicks outside dismiss popups that lack `wxPU_CONTAINS_CONTROLS` (`MSWDismissUnfocusedPopup`);
@@ -329,9 +329,10 @@ Each bullet names the mechanism and the file that owns it.
   rescale path runs on Linux. `get_dpi_for_window()` is a fixed-96 stub on Linux (and macOS), so
   `em_unit` is measured from the font (`DPIAware::update_em_unit`) →
   `references/dpi-bitmaps-fonts.md`.
-- **Dark mode:** follows the system appearance. `GUI_App::on_init_inner` (non-Windows) and
+- **Dark mode:** follows the system appearance, unless the user chose Light or Dark in Preferences
+  (key `appearance_choice`). `GUI_App::on_init_inner` (non-Windows) and
   `update_dark_config` (called from `DPIAware`'s `wxEVT_SYS_COLOUR_CHANGED` handler off Windows)
-  overwrite `dark_color_mode` from `wxSystemSettings::GetAppearance().IsDark()` →
+  overwrite `dark_color_mode` from that choice or `wxSystemSettings::GetAppearance().IsDark()` →
   `references/colours-dark-mode.md`.
 - **Sizing:** sizer-fitting calls made on a top-level window that is not yet shown are replayed at
   `Show()` (`wxWindow::Fit()` is not), and dialogs collapse without size hints →
