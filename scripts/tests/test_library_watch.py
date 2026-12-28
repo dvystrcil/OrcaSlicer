@@ -4,6 +4,7 @@ Run from the repo root:  python3 -m unittest discover -s scripts/tests -t script
 """
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -39,8 +40,12 @@ class Coverage(unittest.TestCase):
                     self.assertRegex(version, r"\d")
 
     def test_a_version_in_a_comment_does_not_count(self):
-        # OpenSSL.cmake holds a commented-out 3.1.2 address.
-        self.assertFalse([v for v in watch.versions(ROOT, "OpenSSL") if "3.1.2" in v])
+        with tempfile.TemporaryDirectory() as tmp:
+            recipe = Path(tmp, watch.WATCHED["OpenSSL"][0])
+            recipe.parent.mkdir(parents=True)
+            url = "https://github.com/openssl/openssl/releases/download/openssl-{0}/openssl-{0}.tar.gz"
+            recipe.write_text(f'  URL "{url.format("3.5.10")}"\n  # URL "{url.format("3.1.2")}"\n')
+            self.assertEqual(watch.versions(Path(tmp), "OpenSSL"), ["openssl-3.5.10"])
 
 
 class Ask(unittest.TestCase):

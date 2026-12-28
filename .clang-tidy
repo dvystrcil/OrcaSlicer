@@ -54,7 +54,7 @@ CheckOptions:
     curl[/\\](easy|multi|system|urlapi|header|options|websockets|mprintf)\.h;
     oneapi[/\\]tbb[/\\].*;
     opencv2[/\\]core[/\\]hal[/\\].*;
-    openssl[/\\]ossl_typ\.h;
+    openssl[/\\](ossl_typ|types)\.h;
     libav[a-z]+[/\\].*;
     libsw[a-z]+[/\\].*;
     glib-2\.0[/\\].*;

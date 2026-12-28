@@ -1,7 +1,8 @@
 set(_conf_cmd ./configure)
 
-# One source and one feature set for every platform, so that the licence is the same too:
-# without --enable-gpl, FFmpeg is LGPL 2.1 or later.
+# One source and one feature set for every platform. Without --enable-gpl, FFmpeg is LGPL 2.1 or
+# later. Where it contains OpenSSL, which is under Apache-2.0, --enable-version3 makes it LGPL 3
+# or later: FFmpeg's LICENSE.md calls Apache-2.0 incompatible with LGPL 2.1.
 set(_ffmpeg_url https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.0.3.tar.gz)
 set(_ffmpeg_hash SHA256=DEEDCABE339165214A3637DF4C86A507AEF0D793CF8774FF68735F4737E8DDBC)
 set(_ffmpeg_features
@@ -74,7 +75,7 @@ elseif (MSVC)
     )
 
 else ()
-    set(_openssl_cmd --enable-openssl)
+    set(_openssl_cmd --enable-openssl --enable-version3)
 
     if (APPLE)
         set(_minos_cmd
@@ -121,6 +122,8 @@ else ()
             ${_minos_cmd}
             ${_openssl_cmd}
             ${_ffmpeg_features}
+            # An option that turns on GPL parts would change what the app's release has to include.
+            COMMAND grep -F "FFMPEG_LICENSE \"LGPL version 3 or later\"" config.h
         BUILD_IN_SOURCE ON
         BUILD_COMMAND make ${_build_j}
         INSTALL_COMMAND make install

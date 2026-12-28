@@ -347,10 +347,9 @@ if(FLATPAK)
     # also, yes, this reduces CI by not needing to vendor certain deps
     find_package(ZLIB)
     find_package(PNG)
-    find_package(CURL)
     find_package(JPEG)
-    find_package(OpenSSL 1.1...<3.2)
-    find_package(CURL)
+    # Not OpenSSL or CURL: the SDK has both, and its CURL package also finds its OpenSSL. Either
+    # one would replace the pinned builds, which libdatachannel needs as static libraries.
 endif()
 
 set(ZLIB_PKG "")
@@ -404,10 +403,8 @@ include(libnoise/libnoise.cmake)
 
 include(Draco/Draco.cmake)
 
-# I *think* 1.1 is used for *just* md5 hashing?
-# 3.1 has everything in the right place, but the md5 funcs used are deprecated
-# a grep across the repo shows it is used for other things
-# TODO: update openssl and everything that uses <openssl/md5.h>
+# TODO: utils.cpp, bbs_3mf.cpp and PrinterFileSystem.cpp use the MD5_* functions, which OpenSSL 3
+# still has but calls deprecated. Move them to EVP before OpenSSL removes them.
 set(OPENSSL_PKG "")
 if(NOT OPENSSL_FOUND)
     include(OpenSSL/OpenSSL.cmake)

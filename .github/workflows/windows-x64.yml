@@ -230,6 +230,12 @@ jobs:
           fi
           echo "LICENCE-CHECK-COMPLETE"
 
+      - name: Check OpenSSL in the portable zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/check_openssl.py --https zip/QualityFirstSlicer_Windows_x64_portable.zip
+
       - name: Start QFS and wait for the setup wizard
         shell: pwsh
         run: scripts\check_windows_start.ps1 -Exe build\OrcaSlicer\orca-slicer.exe
