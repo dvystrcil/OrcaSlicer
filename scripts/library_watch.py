@@ -39,7 +39,7 @@ WATCHED = {
     "OpenCV": ("deps/OpenCV/OpenCV.cmake", r"/tags/([\d.]+)\.tar", "{}", "github.com/opencv/opencv", "4.5.0"),
     "OpenEXR": ("deps/OpenEXR/OpenEXR.cmake", r"/tags/(v[\d.]+)\.zip", "{}",
                 "github.com/AcademySoftwareFoundation/openexr", "v2.5.4"),
-    "OpenSSL": ("deps/OpenSSL/OpenSSL.cmake", r"openssl/archive/(?:refs/tags/)?((?:OpenSSL_|openssl-)[\w.]+?)\.tar", "{}",
+    "OpenSSL": ("deps/OpenSSL/OpenSSL.cmake", r"/releases/download/(openssl-[\d.]+)/", "{}",
                 "github.com/openssl/openssl", "OpenSSL_1_1_1w"),
     "PNG": ("deps/PNG/PNG.cmake", r"/tags/(v[\d.]+)\.zip", "{}", "github.com/pnggroup/libpng", "v1.6.37"),
     "ZLIB": ("deps/ZLIB/ZLIB.cmake", r"/tags/(v[\d.]+)\.zip", "{}", "github.com/madler/zlib", "v1.2.11"),

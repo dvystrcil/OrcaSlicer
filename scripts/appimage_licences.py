@@ -36,6 +36,7 @@ static libraries that Microsoft's toolchain links are not looked for.
 """
 
 import argparse
+import contextlib
 import fnmatch
 import hashlib
 import os
@@ -534,13 +535,12 @@ def check_appdir(appdir: Path, repo: Path, deps_build: Path, build_dir: Path) ->
     return 1 if missing else 0
 
 
-def check(args):
-    repo, deps_build = args.repo.resolve(), args.deps_build.resolve()
-    if not deps_build.is_dir():
-        fail(f"deps build tree not found: {deps_build}")
-    target = args.target.resolve()
+@contextlib.contextmanager
+def unpacked(target: Path):
+    """The tree of an AppDir or Windows folder, or of an .AppImage or .zip, which it unpacks."""
     if target.is_dir():
-        return check_appdir(target, repo, deps_build, args.build_dir)
+        yield target
+        return
     if not target.is_file():
         fail(f"not an AppDir or AppImage: {target}")
     with tempfile.TemporaryDirectory(prefix="appimage-licences-") as tmp:
@@ -550,10 +550,19 @@ def check(args):
             trees = [p.parent for p in Path(tmp).glob("*/orca-slicer.exe")]
             if len(trees) != 1:
                 fail(f"{target} does not hold one folder with orca-slicer.exe")
-            return check_appdir(trees[0], repo, deps_build, args.build_dir)
+            yield trees[0]
+            return
         subprocess.run([str(target), "--appimage-extract"], cwd=tmp, check=True,
                        stdout=subprocess.DEVNULL)
-        return check_appdir(Path(tmp) / "squashfs-root", repo, deps_build, args.build_dir)
+        yield Path(tmp) / "squashfs-root"
+
+
+def check(args):
+    repo, deps_build = args.repo.resolve(), args.deps_build.resolve()
+    if not deps_build.is_dir():
+        fail(f"deps build tree not found: {deps_build}")
+    with unpacked(args.target.resolve()) as tree:
+        return check_appdir(tree, repo, deps_build, args.build_dir)
 
 
 def download(url: str) -> bytes:

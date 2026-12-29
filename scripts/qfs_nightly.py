@@ -21,7 +21,7 @@ from linux_build_scope import DOCUMENTATION  # noqa: E402
 TAG = re.compile(r"qfs-(\d+)\.(\d+)\.(\d+)-([1-9]\d*)")
 # Files that change nothing a user downloads. Anything that is not listed counts as a change.
 NOT_SHIPPED = re.compile(r"\.github/.+|tests/.+|scripts/tests/.+|"
-                         r"scripts/(linux_build_scope|stale_compiler_caches|qfs_nightly|ci_issue|library_watch)\.py")
+                         r"scripts/(linux_build_scope|stale_compiler_caches|qfs_nightly|ci_issue|library_watch|check_openssl)\.py")
 UPSTREAM = "https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v"
 
 

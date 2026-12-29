@@ -102,6 +102,14 @@ If you selected a Bambu Lab printer in the setup wizard, QFS asks Bambu Lab's se
 
 **Signing in to your own server or to OrcaCloud does not contact Bambu Lab.** Stock OrcaSlicer asks Bambu Lab's server for its privacy policy version at every sign-in, whatever cloud server you use. QFS asks only when you sign in to Bambu Lab's own cloud.
 
+## Printers with old web servers
+
+QFS makes its secure connections (`https://`) with OpenSSL 3.5. Earlier versions used OpenSSL 1.1.1, which gets no security fixes any more. Printers on plain `http://` are not affected.
+
+- **TLS 1.0 and 1.1 do not work any more.** A printer or print server that has nothing newer cannot be reached over `https://`. Update its firmware or web server. If you cannot, use its `http://` address if it has one, but only on a network you trust: the connection is then not encrypted.
+- **Servers without "secure renegotiation" (RFC 5746) do not work any more.** That is software from before about 2010. The same steps help.
+- **Old keys still work.** QFS still accepts 1024-bit keys, so that printers on your own network stay reachable.
+
 ## Licence
 
 QFS is OrcaSlicer with changes, and is distributed under the same licence: [GNU AGPL v3](https://github.com/dvystrcil/OrcaSlicer/blob/@TAG@/LICENSE.txt). The source for this build is the tag `@TAG@` in [dvystrcil/OrcaSlicer](https://github.com/dvystrcil/OrcaSlicer/tree/@TAG@).
@@ -109,6 +117,7 @@ QFS is OrcaSlicer with changes, and is distributed under the same licence: [GNU 
 QFS bundles third-party libraries. Their licence texts and notices are in the AppImage under `share/licenses/`, one folder per component, with a `README.txt` that explains the layout. To read them, unpack the AppImage: `./@APPIMAGE@ --appimage-extract 'share/licenses/*'`. The files are then in `squashfs-root/share/licenses/`. In the Windows zip they are in `QualityFirstSlicer\licenses\`. Where the source of the bundled libraries is:
 
 - **Built for QFS:** the tag [`@TAG@`](https://github.com/dvystrcil/OrcaSlicer/tree/@TAG@). The `deps/` recipes pin each library's source, and `deps_src/` holds the vendored ones.
+- **FFmpeg**, which is one of them: under the GNU LGPL 3 or later on Linux, because it contains OpenSSL there, and under the GNU LGPL 2.1 or later on Windows. The texts are in the folder `FFMPEG` of the licences.
 - **From Ubuntu packages, Linux only** (for example libmspack, SQLite and zlib): `share/licenses/SYSTEM-PACKAGES.txt` names each source package, its version and its source page. The source of libmspack (GNU LGPL 2.1) is also attached to this release: the `libmspack_*` files.
 - **From Microsoft, Windows only:** `WebView2Loader.dll` and the Visual C++ runtime are Microsoft's own files, under Microsoft's terms (folders `WebView2` and `MSVC-Runtime` of the licences).
 - **`uv`**, a prebuilt program for installing Python packages: [astral-sh/uv](https://github.com/astral-sh/uv).

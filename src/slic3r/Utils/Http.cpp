@@ -31,6 +31,7 @@
 #include <curl/curl.h>
 #include <utility>
 
+#include <openssl/ssl.h>
 #ifdef OPENSSL_CERT_OVERRIDE
 #include <openssl/x509.h>
 #endif
@@ -187,6 +188,15 @@ static int log_trace(CURL* handle, curl_infotype type,
 	return 0;
 }
 
+// OpenSSL 3 reports a connection that ends without a TLS close message as an error, and curl then
+// fails the request. Small web servers do that, and OpenSSL 1.1.1 accepted it. curl itself still notices
+// an answer that is shorter than its Content-Length.
+static CURLcode accept_missing_tls_close(CURL* /* curl */, void* ssl_ctx, void* /* userp */)
+{
+	SSL_CTX_set_options(static_cast<SSL_CTX*>(ssl_ctx), SSL_OP_IGNORE_UNEXPECTED_EOF);
+	return CURLE_OK;
+}
+
 Http::priv::priv(const std::string &url)
 	: curl(::curl_easy_init())
 	, form(nullptr)
@@ -216,6 +226,7 @@ Http::priv::priv(const std::string &url)
 #endif
 	::curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
 	::curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+	::curl_easy_setopt(curl, CURLOPT_SSL_CTX_FUNCTION, accept_missing_tls_close);
 
 	// https://everything.curl.dev/http/post/expect100.html
 	// remove the Expect: header, it will add a second delay to each request,
