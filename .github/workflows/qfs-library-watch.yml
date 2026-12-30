@@ -1,7 +1,7 @@
 name: QFS library watch
 
 # Every day: look up the libraries QFS builds in the public vulnerability database OSV, and keep one
-# issue per library that has known vulnerabilities (scripts/library_watch.py).
+# issue that lists every library with known vulnerabilities (scripts/library_watch.py).
 on:
   schedule:
     - cron: '43 14 * * *'   # 6:43 AM PST, 7:43 AM PDT
